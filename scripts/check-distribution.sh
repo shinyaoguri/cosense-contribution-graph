@@ -13,7 +13,17 @@
 # 「古い」と知らせ、`npm run paste` が同じコードを貼り直す。配布ページの指紋が自分の本体と合わなければ、
 # 手で編集されたなどで指紋を信じられないので、そう添える (一致の判定は本体で行うので変わらない)。
 #
-# 終了コード: 0 = 一致 / 1 = 違う (配布ページが古い) / 2 = 取得できなかった (見張りの失敗)
+# 終了コード: 0 = 一致 / 1 = 違う (配布ページが古い) / 2 = 判定できなかった
+#
+# **判定できなかったときも結果を書き出す** (Issue #238)。以前は取得に失敗した時点で何も書かずに
+# 終わっていたので、呼び手 (distribution.yml) は Issue を立てられず、赤い run だけが残って
+# 7 日間誰にも届かなかった。`result=unknown` と `reason` を書き出し、知らせる判断は呼び手に渡す。
+#
+#   reason  page_missing   ページが無い (削除された。`persistent: false` も含む)
+#           code_missing   ページはあるが script.js のコードブロックが配信されていない (空も含む)
+#           http_<状態>    配信物が 200 以外を返した
+#           fetch_failed   取得そのものに失敗した (通信・DNS・file:// の不在)
+#           bundle_missing 手元のバンドルが無い
 #
 # **外部 URL を見るので `npm run check` からは呼ばない** (check-links.sh と同じ方針)。
 # 呼ぶのは .github/workflows/distribution.yml だけで、required の検査にしない。
@@ -28,9 +38,34 @@ page="${1:?ページ名を渡す (例: dev)}"
 bundle="${2:?バンドルのパスを渡す (例: dist/userscript.js)}"
 base="${DISTRIBUTION_BASE:-https://scrapbox.io/api/code/cosense-grass}"
 
-if [[ ! -f "$bundle" ]]; then
-  echo "NG: バンドル ${bundle} が無い (npm run build:userscript を先に走らせる)" >&2
+url="${base}/${page}/script.js"
+
+# **判定できなかったことを、結果として書き出してから終わる** (Issue #238)。
+# 呼び手がこれを読んで Issue にする。黙って exit 2 すると、赤い run 以外に知らせる手段が無くなる
+report_unknown() {
+  local reason="$1" detail="$2"
+  echo "NG: ${detail}" >&2
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    {
+      echo "result=unknown"
+      echo "reason=${reason}"
+      echo "detail=${detail}"
+      echo "url=${url}"
+    } >>"$GITHUB_OUTPUT"
+  fi
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    {
+      echo "### NG: 配布ページ ${page} を判定できなかった"
+      echo
+      echo "- 理由: \`${reason}\`"
+      echo "- ${detail}"
+    } >>"$GITHUB_STEP_SUMMARY"
+  fi
   exit 2
+}
+
+if [[ ! -f "$bundle" ]]; then
+  report_unknown bundle_missing "バンドル ${bundle} が無い (npm run build:userscript を先に走らせる)"
 fi
 
 sha256() {
@@ -45,20 +80,51 @@ bytes() {
   wc -c <"$1" | tr -d ' '
 }
 
+# ページ自体があるか。`/api/code/...` の 404 は、ページが消えたときとコードブロックが無いときの
+# 両方で起きるので、ページ API の `persistent` で分ける (消したページは `false` で返る)。
+# **http(s) のときだけ見る。** テストの `file://` には対応するページ API が無いので unknown を返す
+page_state() {
+  local pages_base="${base/\/api\/code\//\/api\/pages\/}"
+  if [[ "$pages_base" != http://* && "$pages_base" != https://* ]]; then
+    echo unknown
+    return
+  fi
+  local body code
+  body="$(mktemp)"
+  code="$(curl -sS --max-time 30 -o "$body" -w '%{http_code}' \
+    "${pages_base}/${page}?nocache=$(date +%s)")" || code="000"
+  if [[ "$code" == "200" ]] && grep -q '"persistent":[[:space:]]*true' "$body"; then
+    echo present
+  elif [[ "$code" == "200" || "$code" == "404" ]]; then
+    echo missing
+  else
+    echo unknown
+  fi
+  rm -f "$body"
+}
+
 # **キャッシュを避けるクエリを付ける。** /api/code/... はエッジに 2 時間キャッシュされ (research §2)、
 # 付けないと貼った直後から最長 2 時間は古い中身を見て「古い」と誤って知らせる。
 # 利用者に届くまでの遅れは見ない (利用者が同じキャッシュを通るかは未確認)
-url="${base}/${page}/script.js"
 fetched="$(mktemp)"
 
 status="$(curl -sS --max-time 30 -o "$fetched" -w '%{http_code}' "${url}?nocache=$(date +%s)")" || {
-  echo "NG: ${url} を取得できなかった" >&2
-  exit 2
+  report_unknown fetch_failed "${url} を取得できなかった"
 }
 # file:// は状態コードを持たない (000)
 if [[ "$status" != "200" && ! ( "$url" == file://* && "$status" == "000" ) ]]; then
-  echo "NG: ${url} が ${status} を返した" >&2
-  exit 2
+  # **404 はページが消えたときにも起きる。** 原因を分けないと、貼り忘れと取り違える (Issue #238)
+  if [[ "$status" == "404" ]]; then
+    case "$(page_state)" in
+      missing)
+        report_unknown page_missing "配布ページ ${page} がプロジェクトに無い (削除されたか、まだ作られていない)"
+        ;;
+      present)
+        report_unknown code_missing "配布ページ ${page} はあるが、script.js のコードブロックが配信されていない (中身が空のコード記法は配信されない)"
+        ;;
+    esac
+  fi
+  report_unknown "http_${status}" "${url} が ${status} を返した"
 fi
 
 # 指紋の行と末尾の改行 1 つを落とした本体で比べる (上記)。指紋の本体も同じ形から計算している

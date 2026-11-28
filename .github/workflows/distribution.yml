@@ -3,6 +3,10 @@
 # 配布ページへの反映は持ち主の手作業 (ADR-0013 決定 3。PAT を CI に置かない) なので、貼り忘れに気付く仕組みにする。
 # main から作ったバンドルと配布ページの script.js を SHA-256 で比べ、違えば Issue で知らせ、揃ったら閉じる。
 #
+# **判定できなかったときも同じ Issue で知らせる** (Issue #238)。以前は取得に失敗すると run が赤くなるだけで、
+# Actions の通知に埋もれて 7 日間気付かれなかった (配布ページが消えて script.js が 404 を返していた)。
+# 「古い」と「判定できない」は 1 ページにつき同じ Issue 1 本で、題と本文が原因に合わせて書き換わる。
+#
 # - **required の検査にしない。** 外部 (scrapbox.io) の都合で赤くなりうる。check-links.sh が外部 URL を
 #   見ないのと同じ理由で、ci.yml と `npm run check` からは切り離す
 # - Cloudflare の秘密も PAT も使わない。公開プロジェクトはログインせずに読める
@@ -48,13 +52,16 @@ jobs:
       - run: npm ci
       - run: npm run build:userscript
 
-      # 違っても (exit 1) ここでは落とさず、次の段で Issue にする。取得できない (exit 2) ときは落とす
+      # **違っても (exit 1)、判定できなくても (exit 2) ここでは落とさない。** どちらも次の段で Issue にする。
+      # 以前は exit 2 で落としていたので、知らせる手段が赤い run だけになり 7 日間気付かれなかった (Issue #238)。
+      # 結果が書き出されなかったときだけ落とす (スクリプトが想定外に死んだ場合)
       - name: 配布ページと比べる
         id: compare
         run: |
           status=0
           ./scripts/check-distribution.sh "$PAGE" dist/userscript.js || status=$?
-          if [ "$status" -ge 2 ]; then
+          if [ "$status" -ge 2 ] && ! grep -q '^result=' "$GITHUB_OUTPUT"; then
+            echo "::error::check-distribution.sh が結果を書き出さずに終わった (exit $status)"
             exit "$status"
           fi
 
@@ -63,6 +70,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ steps.compare.outputs.result }}
+          REASON: ${{ steps.compare.outputs.reason }}
+          DETAIL: ${{ steps.compare.outputs.detail }}
           URL: ${{ steps.compare.outputs.url }}
           BUNDLE_SHA: ${{ steps.compare.outputs.bundle_sha }}
           BUNDLE_BYTES: ${{ steps.compare.outputs.bundle_bytes }}
@@ -84,7 +93,44 @@ jobs:
           fi
 
           commit="$(git rev-parse --short HEAD)"
-          body="$(cat <<EOF
+          stamp="$(date -u '+%Y-%m-%d %H:%M UTC')"
+
+          # **判定できないときも同じ Issue 1 本にまとめる** (Issue #238)。見分けはラベルと題の末尾の
+          # `/$PAGE` なので、原因が変わったら題と本文を書き換えるだけで、新しい Issue は立たない
+          if [ "$RESULT" = "unknown" ]; then
+            title="配布ページを判定できない ($REASON): /cosense-grass/$PAGE"
+            case "$REASON" in
+              page_missing)
+                fix="1. ページを戻すなら、Cosense で \`$PAGE\` を作って \`code:script.js\` を置き、\`npm run paste -- $PAGE\` で貼る
+          2. そのページを配るのをやめたなら、\`.github/workflows/distribution.yml\` の \`PAGE\` を見張る相手に変える" ;;
+              code_missing)
+                fix="1. ページはあるが \`code:script.js\` にコードの行が 1 行も無い。\`npm run paste -- $PAGE\` で貼る (中身が空のコード記法は配信されない。Issue #218)" ;;
+              bundle_missing)
+                fix="1. ワークフローの \`npm run build:userscript\` が失敗している。[run]($RUN_URL) のログを見る" ;;
+              *)
+                fix="1. [run]($RUN_URL) のログで応答を見る。scrapbox.io 側の一時的な不調なら、翌日の実行で自動的に閉じる" ;;
+            esac
+            body="$(cat <<EOF
+          配布ページ [\`/cosense-grass/$PAGE\`]($URL) が**古いかどうかを判定できない**。見張りそのものが成り立っていない。
+
+          | | |
+          |---|---|
+          | 理由 | \`$REASON\` |
+          | 詳細 | $DETAIL |
+          | main | \`$commit\` |
+
+          最終確認: $stamp ([run]($RUN_URL))。この本文は毎日の実行で上書きされ、一致したら自動で閉じる。
+
+          ## 直し方
+
+          $fix
+
+          $signature
+          EOF
+          )"
+          else
+            title="配布ページのバンドルが main より古い: /cosense-grass/$PAGE"
+            body="$(cat <<EOF
           配布ページ [\`/cosense-grass/$PAGE\`]($URL) の \`script.js\` が、main (\`$commit\`) から作ったバンドルと違う。**配布ページへの貼り忘れ**の可能性がある。
 
           | | SHA-256 | バイト |
@@ -92,7 +138,7 @@ jobs:
           | main から作ったバンドル | \`$BUNDLE_SHA\` | $BUNDLE_BYTES |
           | 配布ページ | \`$PAGE_SHA\` | $PAGE_BYTES |
 
-          最終確認: $(date -u '+%Y-%m-%d %H:%M UTC') ([run]($RUN_URL))。この本文は毎日の実行で上書きされ、一致したら自動で閉じる。
+          最終確認: $stamp ([run]($RUN_URL))。この本文は毎日の実行で上書きされ、一致したら自動で閉じる。
 
           ## 直し方
 
@@ -105,11 +151,12 @@ jobs:
           $signature
           EOF
           )"
+          fi
+
           if [ -n "$open_issue" ]; then
-            gh issue edit "$open_issue" --body "$body"
+            gh issue edit "$open_issue" --title "$title" --body "$body"
           else
             gh label create "$LABEL" --color D93F0B \
-              --description "配布ページのバンドルが main と違う (distribution.yml が管理)" 2>/dev/null || true
-            gh issue create --title "配布ページのバンドルが main より古い: /cosense-grass/$PAGE" \
-              --label "$LABEL" --body "$body"
+              --description "配布ページのバンドルが main と違う、または判定できない (distribution.yml が管理)" 2>/dev/null || true
+            gh issue create --title "$title" --label "$LABEL" --body "$body"
           fi
