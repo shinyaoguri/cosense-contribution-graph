@@ -868,7 +868,7 @@ UserScript から**開いていないページ**へ書く経路を探した。§
 **本体の接続。**
 
 - `io(location.origin, { reconnectionDelay: 5000, transports: ["websocket"] })`。**トークンは付けない** (認証は Cookie だけ。CSRF トークンも送っていない)。Engine.IO は v4 (`EIO=4`)
-- ページの保存は socket.io-request の `request("commit", commit)` で、タイムアウトは 90 秒
+- ページの保存は `commit` イベントの ack で、タイムアウトは 90 秒 (**2026-10-07 当時は socket.io-request の包み。下の 2026-11-28 の改訂**)
 - commit の形は `{kind: "page", parentId, changes, cursor: null, pageId, userId, projectId, freeze: true}`。
   `parentId` は直前の commit の id で、`pageId` / `userId` / `projectId` と行の id は REST で引ける
 - **ページのメタデータ (`links` / `image` / `descriptions` / `linesCount` / `charsCount`) はクライアントが計算して `changes` に入れる** (本体の `Sync.setMetadata`)。
@@ -892,6 +892,28 @@ UserScript から**開いていないページ**へ書く経路を探した。§
 
 **2026-10-07、#213 の版を配布ページ `dev` に貼り、作者が自分のプロジェクトで確かめた。** `room:join` を送らずに送った commit が受理され、
 プロフィールページにカードの図の行が貼られた。開き直しても二重に貼らず、消すと次に開いたときに貼り直し、センサーは書いた分に数えなかった。
+
+**2026-11-28 の改訂 — 包みが外れ、socket.io 本来の ack になった** (#241)。
+
+**送り方が変わった。** 2026-10-07 に合わせた形で送ると、**サーバは ack を返さずに接続を切る。**
+
+| | 送るもの |
+|---|---|
+| 2026-10-07 | `42<ack>["socket.io-request",{"method":"commit","data":<commit>}]` |
+| 2026-11-28 | `42<ack>["commit",<commit>]` |
+
+- **症状は「切られる」。** 名前空間への参加 (`40` の応答) までは成功し、commit を送った後に閉じる。
+  当方の実装では `{kind: "failed", reason: "closed"}` になり、ログは `…に貼れませんでした (closed)` だけが出る。
+  **エラーの名前は返らない**ので、サーバがペイロードを断ったのかどうかはログから区別できない
+- `@cosense/std` は 2026-11-01 の `fix(websocket): migrate commit/room:join to native socket.io acks` (b34632bc) で同じ形に移していて、
+  コードのコメントに `Cosense now uses socket.io's native acknowledgement mechanism instead of the "socket.io-request" wrapper protocol` と書いてある
+- **変わっていないもの**: 接続先と `EIO=4`、Cookie だけの認証、ack の中身 (`{data:{commitId}}` / `{error:{name}}`)、`room:join` を送らないこと
+  (`push.ts` は今も `emit(socket, "commit", data)` だけ)、commit の形と `changes` の形
+- **未認証のハンドシェイクの実測** (2026-11-28): `0{"sid":…,"upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}` →
+  `40` を送ると `44{"message":"You are not logged in yet."}` (CONNECT_ERROR)。パスと EIO は変わっていない
+
+**教訓。** 本体のプロトコルは公開の API ではないので (ADR-0025 の帰結)、**貼れなくなったときに原因が分かるログが要る。**
+今の `closed` だけでは「プロトコルが変わった」と「ペイロードが悪い」を分けられなかった。
 
 **未確認。** サーバがメタデータを計算し直すか、`disableRealtimeCollaboration` のプロジェクト、Chrome 以外 (§7)。
 

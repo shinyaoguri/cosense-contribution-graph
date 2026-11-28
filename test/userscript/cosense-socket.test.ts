@@ -103,10 +103,9 @@ describe("sendCommit", () => {
     expect(t.socket().sent).toHaveLength(2);
     const request = t.socket().sent[1] ?? "";
     expect(request).toMatch(/^420\[/);
-    expect(JSON.parse(request.slice(3))).toEqual([
-      "socket.io-request",
-      { method: "commit", data: COMMIT },
-    ]);
+    // **イベント名は `commit` で、commit をそのまま載せる** (包まない。2026-11-28 の修正)
+    expect(JSON.parse(request.slice(3))).toEqual(["commit", COMMIT]);
+    expect(request).not.toContain("socket.io-request");
 
     t.socket().receive('430[{"data":{"commitId":"c2"}}]');
     expect(await t.promise).toEqual({ kind: "committed", commitId: "c2" });

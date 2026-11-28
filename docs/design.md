@@ -1544,7 +1544,7 @@ UserScript が、導入したプロジェクトのページにそのプロジェ
   同じ確かめの中でプロフィールページを既に読んでいるので、増える GET はプロジェクト全員のページの 1 回だけ。読めなければアイコンなしで貼る
 
 - **経路は同一オリジンの WebSocket** (`wss://scrapbox.io/socket.io/`、research §1・§4)。ライブラリを使わず、ネイティブの `WebSocket` の上に
-  Engine.IO v4 / socket.io v5 の最小限を書く (`src/userscript/cosense-socket.ts`)。`0` → `40` → `42<ack>` (socket.io-request の `commit`) → `43<ack>`。
+  Engine.IO v4 / socket.io v5 の最小限を書く (`src/userscript/cosense-socket.ts`)。`0` → `40` → `42<ack>` (イベント名 `commit` で commit をそのまま載せる) → `43<ack>`。
   ping (`2`) に pong (`3`) を返し、タイムアウトを付け、終わったら閉じる。`WebSocket` は注入してテストでは偽物にする
 - commit は `_insert` 1 つと、メタデータ (`linesCount` / `charsCount` / `image` / `descriptions`) の差分。`pageId` / 直前の commit / 行の id / `projectId` / `userId` は REST で引く
 - **不変条件: insert だけを送り、update と delete は送らない。コードブロックの中に入れない** (入ると script.js が変わり、SHA1 の承認ゲートで UserScript が止まる。research §2)。テストで守る
