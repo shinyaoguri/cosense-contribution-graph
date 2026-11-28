@@ -1,16 +1,26 @@
 /**
- * プロフィールページ (各プロジェクトの自分のユーザー名のページ) にカードの図の行を貼り続ける (ADR-0025、design §9)。
- * **UserScript がページに書く初めての機能。**
+ * Cosense のページにカードの図の行を貼り続ける (ADR-0025・0029、design §9)。
+ * **UserScript がページに書く唯一の機能。**
  *
- * - 開くたびに REST でプロフィールページを読み、**そのプロジェクトの publicId を含む `/v1/g/<publicId>/card.svg` の行**があるかを見る。
- *   あれば何もしない (普段は GET 1 回で終わる)。オリジン・`l` / `u`・行の前後の文字は問わない (決定 4)
- * - 無ければ cosense-grass を読み込むコードブロックの直後に 1 行足す (決定 2)。送るのは `cosense-socket.ts`
- * - **不変条件: `_insert` だけを送り (既存の行を update も delete もしない)、コードブロックの外に入れる** (決定 3)。
+ * **貼り先は 2 か所で、仕組みは同じ。** 違うのはパスと挿入位置だけ (`TARGETS`)。
+ *
+ * | | ページ | 位置 | タイトルだけのページ |
+ * |---|---|---|---|
+ * | `profile` | 自分のユーザー名のページ | cosense-grass を読み込むコードブロックの最後の行の直後。無ければ末尾 | 貼らない |
+ * | `roster` | 固定タイトル `cosense-grass` のページ | 末尾 | 貼る (図が並ぶためのページなので。ADR-0029 決定 2) |
+ *
+ * - 開くたびに REST でそのページを読み、**そのプロジェクトの publicId を含む `/v1/g/<publicId>/card.svg` の行**があるかを見る。
+ *   あれば何もしない (普段は GET 1 回で終わる)。オリジン・`l` / `u`・行の前後の文字は問わない (ADR-0025 決定 4)。
+ *   **publicId は人ごとに違うので、`roster` では他人の行を自分の行として数えない**
+ * - **ページを作らない。** 無ければ何もしない。`roster` は**そのページがあること自体がプロジェクト側のオプトイン**になる
+ * - **不変条件: `_insert` だけを送り (既存の行を update も delete もしない)、コードブロックの外に入れる** (ADR-0025 決定 3)。
  *   中に入ると配信される script.js が変わり、SHA1 の承認ゲートで UserScript そのものが止まる (research §2)
- * - 親が古ければ (`NotFastForwardError`) 読み直して確かめ直す (最大 3 回)。タブどうしは Web Locks で直列にする (決定 5)
- * - **1 回のページ読み込みで、1 つのプロジェクトにつき 1 回だけ** 確かめる
- * - **行の URL には、今読んだページの `image` が Gyazo ならその ID を `i=` で添える** (ADR-0028)。非公開プロジェクトのアイコンは
- *   Worker が引けないので、ログイン中のブラウザが読んだものを渡す。追加の取得はしない
+ * - 親が古ければ (`NotFastForwardError`) 読み直して確かめ直す (最大 3 回)。タブどうしは Web Locks で直列にする (ADR-0025 決定 5)。
+ *   **ロックの名前と「この読み込みで確かめた」印は貼り先ごとに分ける**
+ * - **1 回のページ読み込みで、1 つのプロジェクトの 1 つの貼り先につき 1 回だけ** 確かめる。2 つの貼り先は直列に確かめ、**片方の失敗は他方を止めない**
+ * - **行の URL には、自分のプロフィールページの `image` が Gyazo ならその ID を `i=` で添える** (ADR-0028)。非公開プロジェクトのアイコンは
+ *   Worker が引けないので、ログイン中のブラウザが読んだものを渡す。追加の取得はしない。
+ *   **`roster` でも手がかりはプロフィールページから取る** — そのページの `image` は誰かのカードの図なので使えない (ADR-0029 決定 4)
  * - **URL・publicId・ページの中身はログに出さない** (`graph-dialog.ts` と同じ方針)
  *
  * commit とメタデータの形は `@cosense/std` (GitHub takker99/scrapbox-userscript-std) を 2026-10-07 に読んで合わせた。
@@ -78,6 +88,32 @@ export type PageCommit = {
 /** 足す位置。`before` の行の前に入る (`_end` なら末尾)。`index` は足した後のその行の位置 */
 export type InsertPoint = { readonly before: string; readonly index: number };
 
+/** 貼り先 (ADR-0029)。**仕組みは同じで、パスと挿入位置の規則だけが違う** */
+export type TargetKind = "profile" | "roster";
+
+/** プロジェクト全員のカードが並ぶページのタイトル (ADR-0029 決定 2)。配布プロジェクトとページメニューの名乗りと同じ */
+export const ROSTER_TITLE = "cosense-grass";
+
+/** 貼り先ごとの違い。`pagePath` の `user` は自分の Cosense のユーザー名 */
+const TARGETS: Record<
+  TargetKind,
+  {
+    readonly pagePath: (project: string, user: string) => string;
+    /** ログに出す名乗り。**URL も publicId も含めない** */
+    readonly label: string;
+  }
+> = {
+  profile: {
+    pagePath: (project, user) =>
+      `/api/pages/${encodeURIComponent(project)}/${encodeURIComponent(user)}`,
+    label: "プロフィールページ",
+  },
+  roster: {
+    pagePath: (project) => `/api/pages/${encodeURIComponent(project)}/${ROSTER_TITLE}`,
+    label: "プロジェクト全員のページ",
+  },
+};
+
 /** カードの図の URL のうち、publicId で決まる部分。**オリジンとクエリは問わない** (決定 4) */
 function cardPathOf(publicId: string): string {
   return `/v1/g/${publicId}/card.svg`;
@@ -123,23 +159,36 @@ function packsOf(lines: readonly PageLine[]): Pack[] {
 }
 
 /**
- * カードの行を足す位置 (決定 2)。cosense-grass を読み込むコードブロック (中の行が `/api/code/cosense-grass/` を含む)
- * の最後の行の直後。そのブロックが無ければ末尾。
+ * カードの行を足す位置 (ADR-0025 決定 2、ADR-0029 決定 2)。
  *
- * **タイトルの直後 (最上部) には置かない。** ページがタイトルの 1 行だけなら末尾がタイトルの直後になるので、足さない (`undefined`)。
- * 導入済みならプロフィールページには import のコードブロックがあるはずで、ここに来るのは読み直しの間に消されたときくらい
+ * - `profile`: cosense-grass を読み込むコードブロック (中の行が `/api/code/cosense-grass/` を含む) の最後の行の直後。
+ *   そのブロックが無ければ末尾。**タイトルの直後 (最上部) には置かない** — 利用者が書いた自己紹介を押し下げないため。
+ *   ページがタイトルの 1 行だけなら末尾がタイトルの直後になるので、足さない (`undefined`)。
+ *   導入済みならプロフィールページには import のコードブロックがあるはずで、ここに来るのは読み直しの間に消されたときくらい
+ * - `roster`: **必ず末尾。タイトルの 1 行だけのページにも足す** (図が並ぶためのページなので)
+ *
+ * **行は字下げしないので、末尾がコードブロックのページでもブロックの外に入る** (ADR-0025 決定 3)。
  */
-export function insertionPoint(lines: readonly PageLine[]): InsertPoint | undefined {
-  const block = packsOf(lines).find(
-    (pack) =>
-      pack.kind === "code" &&
-      lines.slice(pack.start + 1, pack.end).some((line) => line.text.includes(DISTRIBUTION_PATH)),
-  );
-  if (block !== undefined) {
-    return { before: lines[block.end]?.id ?? END, index: block.end };
-  }
-  if (lines.length < 2) {
+export function insertionPoint(
+  lines: readonly PageLine[],
+  kind: TargetKind = "profile",
+): InsertPoint | undefined {
+  // タイトルが無いページ (ありえないが、形が違う応答を読んだとき) には足さない
+  if (lines.length === 0) {
     return undefined;
+  }
+  if (kind === "profile") {
+    const block = packsOf(lines).find(
+      (pack) =>
+        pack.kind === "code" &&
+        lines.slice(pack.start + 1, pack.end).some((line) => line.text.includes(DISTRIBUTION_PATH)),
+    );
+    if (block !== undefined) {
+      return { before: lines[block.end]?.id ?? END, index: block.end };
+    }
+    if (lines.length < 2) {
+      return undefined;
+    }
   }
   return { before: END, index: lines.length };
 }
@@ -302,7 +351,7 @@ function idOf(text: string | undefined): string | undefined {
   return isObject(json) && typeof json.id === "string" && json.id !== "" ? json.id : undefined;
 }
 
-export type ProfileCardDependencies = {
+export type PageInsertDependencies = {
   readonly keys: Pick<DeviceStore, "read">;
   /** Cosense のユーザー名 (`scrapbox.User.name`)。**未ログインなら `undefined`** */
   readonly userName: () => string | undefined;
@@ -322,101 +371,138 @@ export type ProfileCardDependencies = {
   readonly warn: (message: string) => void;
 };
 
-type ProfileOutcome =
+type InsertOutcome =
   | "not-enrolled"
   | "not-logged-in"
-  /** このページ読み込みで、このプロジェクトはもう確かめた */
+  /** このページ読み込みで、この貼り先はもう確かめた */
   | "already-checked"
-  /** プロフィールページが無い・まだ保存されていない */
+  /** ページが無い・まだ保存されていない (`roster` なら、そのプロジェクトは参加していない) */
   | "no-page"
   | "present"
-  /** 最上部にしか置けない (タイトルだけのページ) */
+  /** 最上部にしか置けない (タイトルだけのプロフィールページ) */
   | "no-position"
   | "inserted"
   /** 読み直しても親が古いまま (上限に達した) */
   | "conflict"
   | "failed";
 
-export type ProfileCard = {
+/** 貼り先ごとの結果。**片方の失敗は他方を止めない** */
+type InsertOutcomes = Record<TargetKind, InsertOutcome>;
+
+export type PageInserter = {
   /** **そのプロジェクトに導入済みのときだけ呼ぶ** (呼ぶ側が判定する。index.ts) */
-  ensure(project: string): Promise<ProfileOutcome>;
+  ensure(project: string): Promise<InsertOutcomes>;
 };
 
-export function createProfileCard(deps: ProfileCardDependencies): ProfileCard {
+export function createPageInserter(deps: PageInsertDependencies): PageInserter {
   const checked = new Set<string>();
 
   return {
     async ensure(project) {
+      const both = (outcome: InsertOutcome): InsertOutcomes => ({
+        profile: outcome,
+        roster: outcome,
+      });
       let uid: string;
       try {
         const device = await deps.keys.read();
         if (device.kind !== "found") {
-          return "not-enrolled";
+          return both("not-enrolled");
         }
         uid = device.record.uid;
       } catch {
-        return "not-enrolled";
+        return both("not-enrolled");
       }
       const user = deps.userName();
       if (user === undefined || user === "") {
-        return "not-logged-in";
+        return both("not-logged-in");
       }
-      if (checked.has(project)) {
-        return "already-checked";
-      }
-      // **失敗しても印を付ける。** 同じ読み込みで何度も試さない (次にページを開いたときに試し直す)
-      checked.add(project);
-      try {
-        const outcome = await deps.withLock(`cosense-grass:profile:${project}`, () =>
-          insertIfMissing(project, user, uid, deps),
-        );
-        if (outcome === "inserted") {
-          deps.log("プロフィールページにカードの図を貼りました");
-        } else if (outcome === "conflict") {
-          deps.warn("プロフィールページが続けて更新されていたので、カードの図を貼りませんでした");
+      const { publicId } = await graphIds(uid, project);
+      // **自分の id とプロジェクトの id は、2 つの貼り先で 1 回だけ引く** (commit に要る)
+      let ids: { userId: string; projectId: string } | undefined;
+      const resolveIds = async () => (ids ??= await idsOf(project, deps));
+
+      const run = async (kind: TargetKind, icon: string | undefined) => {
+        const target = TARGETS[kind];
+        const key = `${project}:${kind}`;
+        if (checked.has(key)) {
+          return { outcome: "already-checked" as InsertOutcome, icon };
         }
-        return outcome;
-      } catch {
-        deps.warn("プロフィールページを確かめられませんでした");
-        return "failed";
-      }
+        // **失敗しても印を付ける。** 同じ読み込みで何度も試さない (次にページを開いたときに試し直す)
+        checked.add(key);
+        try {
+          const result = await deps.withLock(`cosense-grass:${kind}:${project}`, () =>
+            insertIfMissing({
+              pagePath: target.pagePath(project, user),
+              kind,
+              publicId,
+              names: { project, user },
+              icon,
+              resolveIds,
+              deps,
+            }),
+          );
+          if (result.outcome === "inserted") {
+            deps.log(`${target.label}にカードの図を貼りました`);
+          } else if (result.outcome === "conflict") {
+            deps.warn(`${target.label}が続けて更新されていたので、カードの図を貼りませんでした`);
+          }
+          return result;
+        } catch {
+          deps.warn(`${target.label}を確かめられませんでした`);
+          return { outcome: "failed" as InsertOutcome, icon };
+        }
+      };
+
+      // **プロフィールページを先に確かめる。** その読みで分かったアイコンの手がかりを全員のページへ渡す (ADR-0029 決定 4)
+      const profile = await run("profile", undefined);
+      const roster = await run("roster", profile.icon);
+      return { profile: profile.outcome, roster: roster.outcome };
     },
   };
 }
 
-async function insertIfMissing(
-  project: string,
-  user: string,
-  uid: string,
-  deps: ProfileCardDependencies,
-): Promise<ProfileOutcome> {
-  const { publicId } = await graphIds(uid, project);
-  const pagePath = `/api/pages/${encodeURIComponent(project)}/${encodeURIComponent(user)}`;
-  let ids: { userId: string; projectId: string } | undefined;
+async function insertIfMissing(input: {
+  readonly pagePath: string;
+  readonly kind: TargetKind;
+  readonly publicId: string;
+  readonly names: { readonly project: string; readonly user: string };
+  /** 渡されたアイコンの手がかり (`roster`)。`profile` は読んだページから自分で作る */
+  readonly icon: string | undefined;
+  readonly resolveIds: () => Promise<{ userId: string; projectId: string } | undefined>;
+  readonly deps: PageInsertDependencies;
+}): Promise<{ readonly outcome: InsertOutcome; readonly icon: string | undefined }> {
+  const { pagePath, kind, publicId, deps } = input;
+  let icon = input.icon;
+  const done = (outcome: InsertOutcome) => ({ outcome, icon });
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const body = await deps.fetchText(pagePath);
     const page = body === undefined ? undefined : parsePage(body);
     // **ページを作らない。** 無いページに足すと新しいページができてしまう
     if (page === undefined || !page.persistent) {
-      return "no-page";
+      return done("no-page");
+    }
+    // **アイコンの手がかりは、プロフィールページの `image` から取る** (ADR-0028・0029 決定 4)。非公開プロジェクトでは Worker が
+    // アイコンを引けないので、ここで読めるログイン中のブラウザが渡す。追加の取得は要らない。
+    // 読み直したページで作り直す (画像が替わっていてもその版に合う)
+    if (kind === "profile") {
+      icon = gyazoIdOf(page.image);
     }
     if (hasCardLine(page.lines, publicId)) {
-      return "present";
+      return done("present");
     }
-    // **今読んだページの `image` が Gyazo なら、その ID を行に添える** (ADR-0028)。非公開プロジェクトでは Worker がアイコンを引けないので、
-    // ここで読めるログイン中のブラウザが渡す。追加の取得は要らない。読み直したページで作り直す (画像が替わっていてもその版に合う)
-    const names = { project, user, icon: gyazoIdOf(page.image) };
+    const names = { ...input.names, icon };
     const text = cardLine(publicId, names);
     const src = cardUrl(publicId, names);
-    const point = insertionPoint(page.lines);
+    const point = insertionPoint(page.lines, kind);
     if (point === undefined) {
-      return "no-position";
+      return done("no-position");
     }
-    ids ??= await idsOf(project, deps);
+    const ids = await input.resolveIds();
     if (ids === undefined) {
       deps.warn("Cosense のユーザーかプロジェクトを読めなかったので、カードの図を貼りませんでした");
-      return "failed";
+      return done("failed");
     }
     const result = await deps.sendCommit(
       buildCommit({
@@ -429,24 +515,24 @@ async function insertIfMissing(
       }),
     );
     if (result.kind === "committed") {
-      return "inserted";
+      return done("inserted");
     }
     // 親が古い: ほかの編集が先に入った。読み直して、行があるかから確かめ直す
     if (result.kind === "rejected" && result.name.includes("NotFastForward")) {
       continue;
     }
     deps.warn(
-      `プロフィールページにカードの図を貼れませんでした (${result.kind === "rejected" ? nameOf(result.name) : result.reason})`,
+      `${TARGETS[kind].label}にカードの図を貼れませんでした (${result.kind === "rejected" ? nameOf(result.name) : result.reason})`,
     );
-    return "failed";
+    return done("failed");
   }
-  return "conflict";
+  return done("conflict");
 }
 
 /** 自分の id とプロジェクトの id (commit に要る。research §4)。どちらかが読めなければ `undefined` */
 async function idsOf(
   project: string,
-  deps: Pick<ProfileCardDependencies, "fetchText">,
+  deps: Pick<PageInsertDependencies, "fetchText">,
 ): Promise<{ userId: string; projectId: string } | undefined> {
   const [me, info] = await Promise.all([
     deps.fetchText(ME_PATH),
