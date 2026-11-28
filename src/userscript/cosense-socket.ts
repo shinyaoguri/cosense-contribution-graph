@@ -6,7 +6,7 @@
  *
  * ```
  * サーバ → 0{"sid":…,"pingInterval":25000,"pingTimeout":20000,…}   Engine.IO の open
- * 送る   → 40                                                     socket.io の CONNECT (既定の名前空間)
+ * 送る   → 40{"protocolVersion":2}                                socket.io の CONNECT (既定の名前空間。**auth を付ける**)
  * サーバ → 40{"sid":…}                                            CONNECT の応答
  * 送る   → 42<ack>["commit",<commit>]                            ack つきの EVENT (**イベント名が commit そのもの**)
  * サーバ → 43<ack>[{"data":{"commitId":…}}] か 43<ack>[{"error":{"name":…}}] ACK
@@ -19,10 +19,11 @@
  * - 同 `websocket/emit.ts` — commit は `socket.emit("commit", commit, ack)` で送り、
  *   ack の引数が `{data}` なら成功、`{error}` なら失敗 (`NotFastForwardError` / `DuplicateTitleError` / `SocketIOError`)。既定のタイムアウトは 90 秒
  *
- * **2026-11-28 の修正 (#241) — 包みを外した。** 2026-10-07 に読んだときは socket.io-request の包み
+ * **2026-11-28 の修正 (#241) — 包みを外し、CONNECT に auth を付けた。** 2026-10-07 に読んだときは socket.io-request の包み
  * (`["socket.io-request", {method: "commit", data}]`) だったが、**本体が socket.io 本来の ack に移った**。
  * 包んだまま送ると、サーバは ack を返さずに接続を切るので、`closed` で貼れなくなる (research §4)。
  * `@cosense/std` も 2026-11-01 の `fix(websocket): migrate commit/room:join to native socket.io acks` で同じ形に移している。
+ * 同時に、**CONNECT に `{"protocolVersion":2}` を付ける** (本体のバンドルと `@cosense/std` の両方がこの値で繋ぐ)。
  * **`room:join` は今も送らない** (`push.ts` は `emit(socket, "commit", data)` だけ)。ack の中身の形 (`{data}` / `{error}`) は変わっていない
  * - 同 `websocket/push.ts` — commit の前に `room:join` を送っていない
  * - パケットの番号は Engine.IO v4 (open 0・close 1・ping 2・pong 3・message 4) と socket.io v5 (CONNECT 0・DISCONNECT 1・EVENT 2・ACK 3・CONNECT_ERROR 4) の仕様
@@ -39,6 +40,14 @@ export const COMMIT_TIMEOUT_MS = 20_000;
 
 /** 1 接続で 1 回しか送らないので固定でよい */
 const ACK_ID = 0;
+
+/**
+ * CONNECT に付ける auth (2026-11-28、#241)。本体は `io(location.origin, {auth: {protocolVersion: 2}})` で繋ぐので、
+ * socket.io の CONNECT は `40{"protocolVersion":2}` になる。`@cosense/std` の `websocket/socket.ts` も同じ値を渡す。
+ *
+ * **素の `40` でも名前空間には入れる** (実測) が、本体と同じものを送る。
+ */
+const CONNECT_AUTH = { protocolVersion: 2 };
 
 /** 使う `WebSocket` の部分。テストでは偽物を渡す */
 export type SocketLike = {
@@ -106,7 +115,7 @@ export function sendCommit(
             return;
           }
           state = "connecting";
-          socket?.send("40");
+          socket?.send(`40${JSON.stringify(CONNECT_AUTH)}`);
           return;
         }
         case "1":

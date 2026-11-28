@@ -897,18 +897,32 @@ UserScript から**開いていないページ**へ書く経路を探した。§
 
 **送り方が変わった。** 2026-10-07 に合わせた形で送ると、**サーバは ack を返さずに接続を切る。**
 
-| | 送るもの |
-|---|---|
-| 2026-10-07 | `42<ack>["socket.io-request",{"method":"commit","data":<commit>}]` |
-| 2026-11-28 | `42<ack>["commit",<commit>]` |
+| | CONNECT | commit |
+|---|---|---|
+| 2026-10-07 | `40` | `42<ack>["socket.io-request",{"method":"commit","data":<commit>}]` |
+| 2026-11-28 | `40{"protocolVersion":2}` | `42<ack>["commit",<commit>]` |
 
 - **症状は「切られる」。** 名前空間への参加 (`40` の応答) までは成功し、commit を送った後に閉じる。
   当方の実装では `{kind: "failed", reason: "closed"}` になり、ログは `…に貼れませんでした (closed)` だけが出る。
   **エラーの名前は返らない**ので、サーバがペイロードを断ったのかどうかはログから区別できない
 - `@cosense/std` は 2026-11-01 の `fix(websocket): migrate commit/room:join to native socket.io acks` (b34632bc) で同じ形に移していて、
   コードのコメントに `Cosense now uses socket.io's native acknowledgement mechanism instead of the "socket.io-request" wrapper protocol` と書いてある
-- **変わっていないもの**: 接続先と `EIO=4`、Cookie だけの認証、ack の中身 (`{data:{commitId}}` / `{error:{name}}`)、`room:join` を送らないこと
-  (`push.ts` は今も `emit(socket, "commit", data)` だけ)、commit の形と `changes` の形
+- **本体のバンドルを 2026-11-28 に読み直して確かめたこと** (`https://scrapbox.io/assets/index.js` → import している chunk。chunk の名前は配信のたびに変わる)
+  - 包みの実体は `requestOverSocket`。`await socket.timeout(n).emitWithAck(event, data)` で、`"error" in res` ならエラー、そうでなければ `res.data`。
+    **イベント名はメソッド名そのもの** (`commit` / `room:join`)。`socket.io-request` という文字列はバンドルに 1 つも無い
+  - 接続は `io(location.origin, {reconnectionDelay: 5000, transports: ["websocket"], auth: {protocolVersion: 2}})`。
+    **`auth` が CONNECT のペイロードになる**ので、素のフレームは `40{"protocolVersion":2}`
+  - commit の検証は `kind:"page"` / `parentId` / `changes` (配列) / `pageId` / `userId` / `projectId` の 6 つで、
+    `freeze: true` は送る直前に足される。**形は 2026-10-07 と同じ**。id の形は `/^[a-f\d]{24,32}$/`
+  - `_insert` は `"_end"` か行の id で、`lines: {id, text}`。**改行を含むテキストは弾かれる。形は同じ**
+  - メタデータは変わったものだけを `links` → `projectLinks` → `icons` → `image` → `descriptions` → `files` → `helpfeels` →
+    `infoboxDefinition` → `linesCount` → `charsCount` の順で足す。**順序も同じ**
+  - **アプリケーションレベルの拒否は ack でエラーを返す** (`DuplicateTitleError` / `NotFastForwardError` / `ReloginRequiredError` を名前で分岐している)。
+    つまり**切断はプロトコル段の食い違い**を意味する
+  - **本体は `commit` の前に `room:join` を ack つきで送っている** (`{pageId, projectId, projectUpdatesStream}`、timeout 5 秒)。
+    ただし `@cosense/std` の `push.ts` は今も送らず、2026-10-07 には送らずに受理された。**サーバが必須としているかは読めなかった**ので、まだ送らない
+- **変わっていないもの**: 接続先と `EIO=4` とパス、Cookie だけの認証 (`auth` に入るのは `protocolVersion` だけでトークンは無い)、
+  ack の中身 (`{data:{commitId}}` / `{error:{name}}`)、`room:join` を送らないこと、commit の形と `changes` の形、ping/pong
 - **未認証のハンドシェイクの実測** (2026-11-28): `0{"sid":…,"upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}` →
   `40` を送ると `44{"message":"You are not logged in yet."}` (CONNECT_ERROR)。パスと EIO は変わっていない
 

@@ -97,7 +97,8 @@ describe("sendCommit", () => {
     expect(t.socket().sent).toEqual([]);
 
     t.socket().receive(OPEN);
-    expect(t.socket().sent).toEqual(["40"]);
+    // **CONNECT に auth を付ける** (本体と同じ `{"protocolVersion":2}`。2026-11-28 の修正)
+    expect(t.socket().sent).toEqual(['40{"protocolVersion":2}']);
 
     t.socket().receive('40{"sid":"def"}');
     expect(t.socket().sent).toHaveLength(2);
