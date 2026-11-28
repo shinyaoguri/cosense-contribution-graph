@@ -958,3 +958,48 @@ describe("createPageInserter — ensure (プロジェクト全員のページ。
     }
   });
 });
+
+/**
+ * **実運用で「貼られない」と報告された形の再現** (2026-11-28、#241)。
+ * プロフィールページには前の版が貼ったカードの行がもうあり、全員のページは「タイトル + 空行」。
+ * この並びで、プロフィールが `present` を返しても全員のページには貼ることを固定する
+ */
+describe("createPageInserter — プロフィールに行があり、全員のページが空のとき", () => {
+  it("**プロフィールは present のまま、全員のページに貼る**", async () => {
+    const t = await harness();
+    t.state.pages = [
+      t.pageBody([...PROFILE, cardLine(t.publicId, { project: "p", user: "alice" })]),
+    ];
+    // 実物と同じ「タイトル + 空行」
+    t.state.rosterPages = [JSON.stringify(pageOf(["cosense-grass", ""]))];
+
+    expect(await t.card.ensure("p")).toEqual({ profile: "present", roster: "inserted" });
+
+    expect(t.commits).toHaveLength(1);
+    expect(t.commits[0]?.changes[0]).toMatchObject({
+      _insert: END,
+      lines: { text: cardLine(t.publicId, { project: "p", user: "alice" }) },
+    });
+    expect(t.logs).toEqual(["プロジェクト全員のページにカードの図を貼りました"]);
+    expect(t.warnings).toEqual([]);
+  });
+
+  it("**プロフィールのカードが Gyazo のアイコン付きでも、全員のページの行に同じ `i=` が付く**", async () => {
+    const GYAZO = "fedcba9876543210fedcba9876543210";
+    const t = await harness();
+    const names = { project: "p", user: "alice", icon: GYAZO };
+    t.state.pages = [
+      JSON.stringify({
+        ...pageOf([...PROFILE, cardLine(t.publicId, names)], {
+          image: `https://gyazo.com/${GYAZO}/raw`,
+        }),
+        lines: linesOf([...PROFILE, cardLine(t.publicId, names)]),
+      }),
+    ];
+    t.state.rosterPages = [JSON.stringify(pageOf(["cosense-grass", ""]))];
+
+    expect(await t.card.ensure("p")).toEqual({ profile: "present", roster: "inserted" });
+
+    expect(t.commits[0]?.changes[0].lines.text).toBe(cardLine(t.publicId, names));
+  });
+});
