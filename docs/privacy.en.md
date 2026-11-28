@@ -83,7 +83,7 @@ They are deleted after 90 days, but the graph does not change because the daily 
 
 ## What is shared
 
-Others can see your activity graph **only when you give a share URL to someone, or when someone sees the image placed by "Writing to your profile page" below.**
+Others can see your activity graph **only when you give a share URL to someone, or when someone sees the image placed by "Writing to Cosense pages" below.**
 Share URLs are derived one-way from the user identifier, and third parties cannot guess or compute them.
 
 The image of a share URL shows your daily activity (and a color indicating whether you wrote or read more), and the ratio of your activity over the whole period
@@ -115,13 +115,19 @@ the UserScript takes the ID from the image of your username page in the browser 
 it receives the ID only to draw the image. **Anyone who knows a Gyazo URL can open the image, so a person who receives a share URL can open the icon image at its original size,
 in addition to the small icon drawn in the image.** **If you do not want to show it, remove `i=...` from the URL** (the image is then drawn without an icon).
 
-## Writing to your profile page
+## Writing to Cosense pages
 
-The UserScript automatically writes a line with the project's card image to your page named after your username (your profile page) in each project where you installed it.
+The UserScript automatically writes a line with the project's card image to the following two pages in each project where you installed it.
 The writing is done from your browser with the Cosense account you are logged in to, and does not go through the server.
 
+- **Your page named after your username** (your profile page)
+- **The page titled `cosense-grass`** — each member's UserScript adds its own line there, so **that page shows the images of everyone who installed it**.
+  **In a project without this page, nothing is written** (the UserScript never creates a page)
+
+For both of them:
+
 - It writes only when you have signed in and registered the device, and have installed the UserScript in that project
-- The line contains the URL of the card image, which includes the project name and your username (and the Gyazo image ID, when the image of the page is on Gyazo). **In a public project, anyone who views the page can see the image,
+- The line contains the URL of the card image, which includes the project name and your username (and the Gyazo image ID, when the image of your profile page is on Gyazo). **In a public project, anyone who views the page can see the image,
   and can also open other forms of the same image (a year, past years, or how each day is divided) from its URL** (the URL for daily numbers cannot be derived from it)
 - **If you delete the line, it is placed again the next time you open the project.** To stop it, remove the UserScript line from `code:script.js` on your page
 - The automatically written line is not counted as writing activity
