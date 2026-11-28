@@ -38,10 +38,13 @@ jobs:
       contents: read
       issues: write
     env:
-      # **見張るページは今は dev だけ** (追従させる相手は main)。
-      # **`v1` は 2026-09-15 に公開したが、ここには足していない** — リリース版は main に追従しない
-      # (破壊的変更は v2 へ上げる。ADR-0005) ので、比べる相手が main ではない。決めどころは Issue #98
-      PAGE: dev
+      # **見張るページは v1** (追従させる相手は main)。2026-11-29 に dev から変えた (Issue #98)。
+      # 当初は dev だけを見ていた。**いまプロジェクトに dev は無く、v1 が main に追従している**ので、
+      # 比べる相手が main で正しいのは v1 の側。dev を見続けると、無いページを毎日 Issue で知らせ続ける
+      #
+      # **v1 を固定して v2 を出す運用に戻したら、ここは誤報に変わる** (main が進むたびに古いと言う)。
+      # そのときは「貼った時点の commit を台帳に持つ」形へ移す (Issue #98 の候補 2)
+      PAGE: v1
       LABEL: "distribution: stale"
     steps:
       - uses: actions/checkout@v7
