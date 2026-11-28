@@ -8,7 +8,7 @@
  * - 取れるのは Gyazo のアイコンだけ。Cosense のファイル (`scrapbox.io/files/…`) や外部 URL は渡さず、Worker は従来どおり `/icon` を引く
  *   (2026-10-08 の実測では、非公開プロジェクトの `image` は 6 件とも Gyazo だった)
  * - **`/api/pages/<project>/<user>` を引く。** 同一オリジンで認証付き (`connect-src 'self'`。research §1)。
- *   プロフィールページに貼る行は、すでに読んだページの `image` を使うので引かない (`profile.ts`)
+ *   ページに貼る行は、すでに読んだプロフィールページの `image` を使うので引かない (`page-insert.ts`)
  */
 import { isValidGyazoId } from "../shared/gyazo-id.ts";
 

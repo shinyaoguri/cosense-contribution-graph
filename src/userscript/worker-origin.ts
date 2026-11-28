@@ -24,7 +24,7 @@ export const PRIVACY_URL = `${WORKER_ORIGIN}${PRIVACY_JA_PATH}`;
  * プロジェクト (省けば合算) の `ph` と、その図の `publicId` (草・概観・カードで共通)。
  *
  * **導き方をここ 1 か所に置く** (#72・ADR-0025)。ダイアログに並べる URL (`sender.ts` の status) と、
- * プロフィールページに貼る図の URL・貼ってあるかの判定 (`profile.ts`) が同じ値を使う。
+ * ページに貼る図の URL・貼ってあるかの判定 (`page-insert.ts`) が同じ値を使う。
  * 片方だけ変わると、貼った図と見せている図が別物になり、判定が外れて貼り続ける。
  * **`shared/ids.ts` に置かないのは UserScript しか使わないから** (design §2。Worker はプロジェクト名を持たない)
  */
@@ -124,7 +124,7 @@ export function graphUrl(publicId: string, names: Names = {}): string {
   return grassUrl(publicId, GRAPH_FORM, names);
 }
 
-/** カードの図 (`card.svg` の既定の形。ADR-0024)。プロフィールページに貼る (`profile.ts`。ADR-0025) */
+/** カードの図 (`card.svg` の既定の形。ADR-0024)。Cosense のページに貼る (`page-insert.ts`。ADR-0025・0029) */
 export function cardUrl(publicId: string, names: Names = {}): string {
   return grassUrl(publicId, CARD_FORM, names);
 }

@@ -1005,7 +1005,7 @@ UserScript が各プロジェクトのプロフィールページにその図を
 | 順 | 中身 | 前提 |
 |---|---|---|
 | 1 | ADR-0029 と ADR-0025 の追記、設計 (design §9)・ポリシー (ja / en)・README を docs に書く (**この段階の最初の PR**) | |
-| 2 | UserScript の貼り先を 2 つにする (`src/userscript/profile.ts` を貼り先でパラメータ化、`index.ts` の配線)。`dev` で確かめてから `v1` を差し替えるかは作者が判断する | 1 |
+| 2 | UserScript の貼り先を 2 つにする (`profile.ts` を `page-insert.ts` に改め、貼り先でパラメータ化、`index.ts` の配線)。`dev` で確かめてから `v1` を差し替えるかは作者が判断する | 1 |
 
 ### 完了条件
 

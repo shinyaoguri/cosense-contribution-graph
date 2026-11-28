@@ -133,7 +133,7 @@ src/userscript/
   auth.ts                   サインインのポップアップ、postMessage とコードの貼り付けの受信、登録
   sign-in-dialog.ts         サインインのダイアログ (段階 8 の設定 UI までの仮の置き場)
   worker-origin.ts          Worker のオリジン (https://grass.soui.dev) と、草・概観・カード・JSON の URL、Cosense に貼るカードの行。publicId の導き方 (graphIds)
-  profile.ts                プロフィールページにカードの行を貼り続ける (ADR-0025)。足す位置・commit とメタデータの組み立て・読み直し
+  page-insert.ts            Cosense のページにカードの行を貼り続ける (ADR-0025・0029)。貼り先・足す位置・commit とメタデータの組み立て・読み直し
   cosense-socket.ts         Cosense 本体と同じ WebSocket で commit を 1 つ送る。Engine.IO v4 / socket.io v5 の最小限 (ADR-0025)
   menu-icon.ts              ページメニューのボタンのアイコン (data: URI の SVG。Issue #122)
   icon.ts                   プロジェクトの自分のページの image から Gyazo の画像 ID を取り出す (非公開プロジェクトのアイコン。ADR-0028)
@@ -1512,7 +1512,7 @@ URL は `src/shared/links.ts` に置き、Worker のトップと共用する。�
 
 ### ページへの自動挿入
 
-**ADR-0025。2026-10-07 に決め、段階 10 で実装した (#208。`src/userscript/profile.ts`・`cosense-socket.ts`)。実機での commit の受理は未確認** (research §7)。
+**ADR-0025。2026-10-07 に決め、段階 10 で実装した (#208。`src/userscript/page-insert.ts`・`cosense-socket.ts`)。実機での commit の受理は未確認** (research §7)。
 UserScript が、導入したプロジェクトのページにそのプロジェクトのカードの図の行を貼り続ける。
 **UserScript がページに書く唯一の機能。**
 
@@ -1556,7 +1556,7 @@ UserScript が、導入したプロジェクトのページにそのプロジェ
 **実装で決めたこと** (2026-10-07)。commit とメタデータの形は `@cosense/std` の `websocket/push.ts`・`diffToChanges.ts`・`id.ts`・`makeChanges.ts`・
 `getPageMetadataFromLines.ts`、行のまとまりは `@progfay/scrapbox-parser` の `block/Pack.ts` を読んで合わせた (出典はコードのコメント)。
 
-- **導入の判定は `index.ts` が持つ。** センサーの `status()` が `counting` のときだけ `profile.ts` を呼ぶ。読み込んだプロジェクトは導入済みで、
+- **導入の判定は `index.ts` が持つ。** センサーの `status()` が `counting` のときだけ `page-insert.ts` を呼ぶ。読み込んだプロジェクトは導入済みで、
   移った先で登録したときは、確かめ終わる (`checking` が終わる) までは呼ばない (次に開いたときに確かめる)
 - **1 回のページ読み込みで、1 つのプロジェクトにつき 1 回だけ確かめる。** 未登録・未ログインで飛ばしたときは数えない (登録の後に確かめる)。失敗しても同じ読み込みでは試し直さない
 - **ページを作らない。** REST が 404 か `persistent: false` なら何もしない。読むときはキャッシュを使わない (`cache: "no-store"`)

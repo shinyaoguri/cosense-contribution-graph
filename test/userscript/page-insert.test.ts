@@ -5,7 +5,7 @@ import type { CommitResult } from "../../src/userscript/cosense-socket.ts";
 import type { DeviceRead } from "../../src/userscript/keys.ts";
 import {
   buildCommit,
-  createProfileCard,
+  createPageInserter,
   END,
   hasCardLine,
   insertionPoint,
@@ -15,7 +15,8 @@ import {
   type PageLine,
   type ProfilePage,
   parsePage,
-} from "../../src/userscript/profile.ts";
+  ROSTER_TITLE,
+} from "../../src/userscript/page-insert.ts";
 import { cardLine, cardUrl, graphIds } from "../../src/userscript/worker-origin.ts";
 
 const UID = encodeBase64url(new Uint8Array(UID_BYTES).fill(7));
@@ -379,13 +380,23 @@ describe("parsePage", () => {
   });
 });
 
-/** ensure の偽の環境。ページの応答は読むたびに次のものを返す (最後のものを使い続ける) */
-async function harness(options: { pages?: (string | undefined)[]; project?: string } = {}) {
+/**
+ * ensure の偽の環境。ページの応答は読むたびに次のものを返す (最後のものを使い続ける)。
+ * **`rosterPages` の既定は「ページが無い」** なので、断らない限りプロフィールページだけを見る
+ */
+async function harness(
+  options: {
+    pages?: (string | undefined)[];
+    rosterPages?: (string | undefined)[];
+    project?: string;
+  } = {},
+) {
   const project = options.project ?? "p";
   const state = {
     device: { kind: "found", record: { uid: UID } } as unknown as DeviceRead,
     user: "alice" as string | undefined,
     pages: options.pages ?? [JSON.stringify({ ...pageOf(PROFILE), lines: linesOf(PROFILE) })],
+    rosterPages: options.rosterPages ?? [undefined],
     results: [{ kind: "committed", commitId: "commit-2" }] as CommitResult[],
     fetchError: false,
   };
@@ -395,7 +406,8 @@ async function harness(options: { pages?: (string | undefined)[]; project?: stri
   const logs: string[] = [];
   const warnings: string[] = [];
   let pageReads = 0;
-  const card = createProfileCard({
+  let rosterReads = 0;
+  const card = createPageInserter({
     keys: { read: async () => state.device },
     userName: () => state.user,
     fetchText: async (path) => {
@@ -408,6 +420,11 @@ async function harness(options: { pages?: (string | undefined)[]; project?: stri
       if (path === `/api/pages/${project}/alice`) {
         const body = state.pages[Math.min(pageReads, state.pages.length - 1)];
         pageReads++;
+        return body;
+      }
+      if (path === `/api/pages/${project}/${ROSTER_TITLE}`) {
+        const body = state.rosterPages[Math.min(rosterReads, state.rosterPages.length - 1)];
+        rosterReads++;
         return body;
       }
       return undefined;
@@ -436,11 +453,11 @@ async function harness(options: { pages?: (string | undefined)[]; project?: stri
   return { card, state, fetched, commits, locks, logs, warnings, publicId, pageBody, project };
 }
 
-describe("createProfileCard — ensure", () => {
+describe("createPageInserter — ensure (プロフィールページ)", () => {
   it("**無ければ、読み込みのコードブロックの直後に 1 行貼る** (自分の id とプロジェクトの id を引き、ロックの中で送る)", async () => {
     const t = await harness();
 
-    expect(await t.card.ensure("p")).toBe("inserted");
+    expect((await t.card.ensure("p")).profile).toBe("inserted");
 
     expect(t.commits).toHaveLength(1);
     const commit = t.commits[0];
@@ -456,8 +473,13 @@ describe("createProfileCard — ensure", () => {
     expect(commit?.changes).toContainEqual({
       image: cardUrl(t.publicId, { project: "p", user: "alice" }),
     });
-    expect(t.locks).toEqual(["cosense-grass:profile:p"]);
-    expect(t.fetched).toEqual(["/api/pages/p/alice", "/api/users/me", "/api/projects/p"]);
+    expect(t.locks).toEqual(["cosense-grass:profile:p", "cosense-grass:roster:p"]);
+    expect(t.fetched).toEqual([
+      "/api/pages/p/alice",
+      "/api/users/me",
+      "/api/projects/p",
+      "/api/pages/p/cosense-grass",
+    ]);
     expect(t.logs).toEqual(["プロフィールページにカードの図を貼りました"]);
     expect(t.warnings).toEqual([]);
   });
@@ -470,14 +492,19 @@ describe("createProfileCard — ensure", () => {
     it("**ページの画像が Gyazo なら、貼る行に `i=` を付ける。** 追加の取得はしない (今読んだページの `image` を使う)", async () => {
       const t = await harness({ pages: [pageWith(`https://gyazo.com/${GYAZO}/raw`)] });
 
-      expect(await t.card.ensure("p")).toBe("inserted");
+      expect((await t.card.ensure("p")).profile).toBe("inserted");
 
       const names = { project: "p", user: "alice", icon: GYAZO };
       expect(t.commits[0]?.changes[0]).toMatchObject({
         lines: { text: cardLine(t.publicId, names) },
       });
       expect(cardLine(t.publicId, names)).toContain(`&i=${GYAZO}]`);
-      expect(t.fetched).toEqual(["/api/pages/p/alice", "/api/users/me", "/api/projects/p"]);
+      expect(t.fetched).toEqual([
+        "/api/pages/p/alice",
+        "/api/users/me",
+        "/api/projects/p",
+        "/api/pages/p/cosense-grass",
+      ]);
     });
 
     it("**カードの図がページの画像になるときも、行と画像が同じ URL** (`i=` 付き)", async () => {
@@ -485,7 +512,7 @@ describe("createProfileCard — ensure", () => {
       const texts = [...PROFILE, `[https://gyazo.com/${GYAZO}/raw]`];
       const t = await harness({ pages: [pageWith(`https://gyazo.com/${GYAZO}/raw`, texts)] });
 
-      expect(await t.card.ensure("p")).toBe("inserted");
+      expect((await t.card.ensure("p")).profile).toBe("inserted");
 
       const names = { project: "p", user: "alice", icon: GYAZO };
       const src = cardUrl(t.publicId, names);
@@ -502,7 +529,7 @@ describe("createProfileCard — ensure", () => {
       ]) {
         const t = await harness({ pages: [pageWith(image)] });
 
-        expect(await t.card.ensure("p"), String(image)).toBe("inserted");
+        expect((await t.card.ensure("p")).profile, String(image)).toBe("inserted");
 
         const text = t.commits[0]?.changes[0].lines.text ?? "";
         expect(text, String(image)).toBe(cardLine(t.publicId, { project: "p", user: "alice" }));
@@ -519,7 +546,7 @@ describe("createProfileCard — ensure", () => {
         { kind: "committed", commitId: "commit-3" },
       ];
 
-      expect(await t.card.ensure("p")).toBe("inserted");
+      expect((await t.card.ensure("p")).profile).toBe("inserted");
 
       expect(t.commits).toHaveLength(2);
       const texts = t.commits.map((commit) => commit.changes[0].lines.text);
@@ -534,20 +561,20 @@ describe("createProfileCard — ensure", () => {
     const t = await harness();
     t.state.pages = [t.pageBody([...PROFILE, cardLine(t.publicId, { project: "p" })])];
 
-    expect(await t.card.ensure("p")).toBe("present");
+    expect((await t.card.ensure("p")).profile).toBe("present");
 
-    expect(t.fetched).toEqual(["/api/pages/p/alice"]);
+    expect(t.fetched).toEqual(["/api/pages/p/alice", "/api/pages/p/cosense-grass"]);
     expect(t.commits).toEqual([]);
   });
 
   it("**登録していない・ログインしていないなら何も読まない**", async () => {
     const unenrolled = await harness();
     unenrolled.state.device = { kind: "missing" };
-    expect(await unenrolled.card.ensure("p")).toBe("not-enrolled");
+    expect((await unenrolled.card.ensure("p")).profile).toBe("not-enrolled");
     expect(unenrolled.fetched).toEqual([]);
 
     const broken = await harness();
-    broken.card = createProfileCard({
+    broken.card = createPageInserter({
       keys: { read: () => Promise.reject(new Error("IndexedDB")) },
       userName: () => "alice",
       fetchText: async (path) => {
@@ -561,31 +588,31 @@ describe("createProfileCard — ensure", () => {
       log: () => undefined,
       warn: () => undefined,
     });
-    expect(await broken.card.ensure("p")).toBe("not-enrolled");
+    expect((await broken.card.ensure("p")).profile).toBe("not-enrolled");
 
     const guest = await harness();
     guest.state.user = undefined;
-    expect(await guest.card.ensure("p")).toBe("not-logged-in");
+    expect((await guest.card.ensure("p")).profile).toBe("not-logged-in");
     expect(guest.fetched).toEqual([]);
   });
 
   it("**未登録で飛ばした後、登録してから呼べば確かめる**", async () => {
     const t = await harness();
     t.state.device = { kind: "missing" };
-    expect(await t.card.ensure("p")).toBe("not-enrolled");
+    expect((await t.card.ensure("p")).profile).toBe("not-enrolled");
 
     t.state.device = { kind: "found", record: { uid: UID } } as unknown as DeviceRead;
-    expect(await t.card.ensure("p")).toBe("inserted");
+    expect((await t.card.ensure("p")).profile).toBe("inserted");
   });
 
   it("**ページが無い (404)・まだ保存されていないなら何もしない** (ページを作らない)", async () => {
     const missing = await harness({ pages: [undefined] });
-    expect(await missing.card.ensure("p")).toBe("no-page");
+    expect((await missing.card.ensure("p")).profile).toBe("no-page");
 
     const unsaved = await harness({
       pages: [JSON.stringify({ ...pageOf(["alice"]), persistent: false })],
     });
-    expect(await unsaved.card.ensure("p")).toBe("no-page");
+    expect((await unsaved.card.ensure("p")).profile).toBe("no-page");
 
     expect([...missing.commits, ...unsaved.commits]).toEqual([]);
   });
@@ -594,7 +621,7 @@ describe("createProfileCard — ensure", () => {
     const t = await harness();
     t.state.pages = [t.pageBody(["alice"])];
 
-    expect(await t.card.ensure("p")).toBe("no-position");
+    expect((await t.card.ensure("p")).profile).toBe("no-position");
     expect(t.commits).toEqual([]);
   });
 
@@ -611,7 +638,7 @@ describe("createProfileCard — ensure", () => {
     ];
     t.state.results = [{ kind: "rejected", name: "NotFastForwardError" }];
 
-    expect(await t.card.ensure("p")).toBe("present");
+    expect((await t.card.ensure("p")).profile).toBe("present");
 
     expect(t.commits).toHaveLength(1);
     expect(t.fetched.filter((path) => path === "/api/pages/p/alice")).toHaveLength(2);
@@ -632,7 +659,7 @@ describe("createProfileCard — ensure", () => {
       { kind: "committed", commitId: "commit-10" },
     ];
 
-    expect(await t.card.ensure("p")).toBe("inserted");
+    expect((await t.card.ensure("p")).profile).toBe("inserted");
 
     expect(t.commits.map((commit) => commit.parentId)).toEqual(["commit-1", "commit-9"]);
     // 自分の id とプロジェクトの id は 1 回だけ引く
@@ -643,7 +670,7 @@ describe("createProfileCard — ensure", () => {
     const t = await harness();
     t.state.results = [{ kind: "rejected", name: "NotFastForwardError" }];
 
-    expect(await t.card.ensure("p")).toBe("conflict");
+    expect((await t.card.ensure("p")).profile).toBe("conflict");
 
     expect(MAX_ATTEMPTS).toBe(3);
     expect(t.commits).toHaveLength(MAX_ATTEMPTS);
@@ -658,7 +685,7 @@ describe("createProfileCard — ensure", () => {
       const t = await harness();
       t.state.results = [result];
 
-      expect(await t.card.ensure("p")).toBe("failed");
+      expect((await t.card.ensure("p")).profile).toBe("failed");
 
       expect(t.commits).toHaveLength(1);
       expect(t.warnings).toEqual([
@@ -671,14 +698,17 @@ describe("createProfileCard — ensure", () => {
     const t = await harness();
     t.state.fetchError = true;
 
-    expect(await t.card.ensure("p")).toBe("failed");
-    expect(t.warnings).toEqual(["プロフィールページを確かめられませんでした"]);
+    expect((await t.card.ensure("p")).profile).toBe("failed");
+    expect(t.warnings).toEqual([
+      "プロフィールページを確かめられませんでした",
+      "プロジェクト全員のページを確かめられませんでした",
+    ]);
   });
 
   it("**自分の id かプロジェクトの id を読めなければ送らない**", async () => {
     for (const unreadable of ["/api/users/me", "/api/projects/p"]) {
       const commits: PageCommit[] = [];
-      const card = createProfileCard({
+      const card = createPageInserter({
         keys: {
           read: async () => ({ kind: "found", record: { uid: UID } }) as unknown as DeviceRead,
         },
@@ -700,7 +730,7 @@ describe("createProfileCard — ensure", () => {
         warn: () => undefined,
       });
 
-      expect(await card.ensure("p")).toBe("failed");
+      expect((await card.ensure("p")).profile).toBe("failed");
       expect(commits).toEqual([]);
     }
   });
@@ -709,11 +739,11 @@ describe("createProfileCard — ensure", () => {
     const t = await harness();
     t.state.results = [{ kind: "failed", reason: "closed" }];
 
-    expect(await t.card.ensure("p")).toBe("failed");
-    expect(await t.card.ensure("p")).toBe("already-checked");
+    expect((await t.card.ensure("p")).profile).toBe("failed");
+    expect((await t.card.ensure("p")).profile).toBe("already-checked");
     expect(t.commits).toHaveLength(1);
     // 別のプロジェクトは別に確かめる (ページが無いので何もしない)
-    expect(await t.card.ensure("other")).toBe("no-page");
+    expect((await t.card.ensure("other")).profile).toBe("no-page");
   });
 
   it("**ログに URL・publicId・ページの中身を出さない**", async () => {
@@ -731,6 +761,200 @@ describe("createProfileCard — ensure", () => {
         expect(message).not.toContain(t.publicId);
         expect(message).not.toMatch(/https?:|grass\.soui|alice|自己紹介/);
       }
+    }
+  });
+});
+
+describe("insertionPoint — プロジェクト全員のページ (ADR-0029 決定 2)", () => {
+  it("**必ず末尾。** 読み込みのコードブロックがあっても、その直後には入れない", () => {
+    expect(insertionPoint(linesOf(PROFILE), "roster")).toEqual({ before: END, index: 6 });
+  });
+
+  it("**タイトルの 1 行だけのページにも足す** (プロフィールページでは足さない)", () => {
+    const lines = linesOf(["cosense-grass"]);
+
+    expect(insertionPoint(lines, "roster")).toEqual({ before: END, index: 1 });
+    expect(insertionPoint(lines, "profile")).toBeUndefined();
+  });
+
+  it("**末尾がコードブロックのページでも、字下げのない行はブロックの外に入る** (ADR-0025 決定 3)", () => {
+    const texts = ["cosense-grass", "code:memo.js", " const a = 1"];
+    const page = pageOf(texts);
+    const point = insertionPoint(page.lines, "roster");
+    expect(point).toEqual({ before: END, index: 3 });
+
+    const after = applied(page, {
+      ...buildCommit({
+        page,
+        point: point ?? { before: END, index: 3 },
+        text: "[https://grass.soui.dev/v1/g/abc/card.svg]",
+        src: "https://grass.soui.dev/v1/g/abc/card.svg",
+        lineId: "L9",
+        userId: USER_ID,
+        projectId: PROJECT_ID,
+      }),
+    });
+    expect(kindsOf(after)).toEqual(["title", "code-start", "code-body", "line"]);
+  });
+
+  it("**行が無いページ (形の違う応答) には足さない**", () => {
+    expect(insertionPoint([], "roster")).toBeUndefined();
+    expect(insertionPoint([], "profile")).toBeUndefined();
+  });
+});
+
+describe("createPageInserter — ensure (プロジェクト全員のページ。ADR-0029)", () => {
+  /** 全員のページ: タイトルと、ほかのメンバーが貼った行 */
+  const ROSTER = ["cosense-grass", `[https://grass.soui.dev/v1/g/${"b".repeat(32)}/card.svg]`];
+
+  it("**ページが無ければ何もしない** (ページを作らない。参加していないプロジェクト)", async () => {
+    const t = await harness();
+
+    expect((await t.card.ensure("p")).roster).toBe("no-page");
+
+    expect(t.commits).toHaveLength(1);
+    expect(t.commits[0]?.pageId).toBe("page-1");
+    expect(t.fetched).toContain("/api/pages/p/cosense-grass");
+  });
+
+  it("**ページがあれば末尾に 1 行足す** (ほかのメンバーの行は触らない)", async () => {
+    const t = await harness({ rosterPages: [JSON.stringify(pageOf(ROSTER))] });
+
+    const outcomes = await t.card.ensure("p");
+
+    expect(outcomes).toEqual({ profile: "inserted", roster: "inserted" });
+    expect(t.commits).toHaveLength(2);
+    const roster = t.commits[1];
+    expect(roster?.changes[0]).toEqual({
+      _insert: END,
+      lines: {
+        id: newLineId(USER_ID, new Date("2026-10-07T00:00:00Z"), () => 0.25),
+        text: cardLine(t.publicId, { project: "p", user: "alice" }),
+      },
+    });
+    // **insert だけ。** ほかの行の update も delete も無い
+    expect(roster?.changes.filter((change) => "_insert" in change)).toHaveLength(1);
+    expect(JSON.stringify(roster?.changes)).not.toMatch(/_update|_delete/);
+    expect(t.locks).toEqual(["cosense-grass:profile:p", "cosense-grass:roster:p"]);
+    expect(t.logs).toEqual([
+      "プロフィールページにカードの図を貼りました",
+      "プロジェクト全員のページにカードの図を貼りました",
+    ]);
+  });
+
+  it("**タイトルの 1 行だけのページにも貼る**", async () => {
+    const t = await harness({ rosterPages: [JSON.stringify(pageOf(["cosense-grass"]))] });
+
+    expect((await t.card.ensure("p")).roster).toBe("inserted");
+
+    expect(t.commits[1]?.changes[0]._insert).toBe(END);
+  });
+
+  it("**自分の行がもうあれば何もしない**", async () => {
+    const t = await harness();
+    t.state.rosterPages = [
+      JSON.stringify(pageOf([...ROSTER, cardLine(t.publicId, { project: "p", user: "alice" })])),
+    ];
+
+    expect((await t.card.ensure("p")).roster).toBe("present");
+
+    // プロフィールページの 1 回だけ
+    expect(t.commits).toHaveLength(1);
+  });
+
+  it("**ほかのメンバーの行だけがあるページには、自分の行を貼る** (publicId が人ごとに違う)", async () => {
+    const other = await graphIds(encodeBase64url(new Uint8Array(UID_BYTES).fill(9)), "p");
+    const t = await harness({
+      rosterPages: [JSON.stringify(pageOf(["cosense-grass", cardLine(other.publicId)]))],
+    });
+
+    expect((await t.card.ensure("p")).roster).toBe("inserted");
+
+    expect(t.commits[1]?.changes[0].lines.text).toBe(
+      cardLine(t.publicId, { project: "p", user: "alice" }),
+    );
+  });
+
+  describe("アイコンの手がかり (ADR-0029 決定 4)", () => {
+    const GYAZO = "fedcba9876543210fedcba9876543210";
+    const rosterBody = JSON.stringify(pageOf(["cosense-grass"]));
+
+    it("**自分のプロフィールページの `image` から取る。** 全員のページの `image` は使わない", async () => {
+      const t = await harness({
+        pages: [
+          JSON.stringify({
+            ...pageOf(PROFILE, { image: `https://gyazo.com/${GYAZO}/raw` }),
+            lines: linesOf(PROFILE),
+          }),
+        ],
+        // 全員のページの画像は、ほかのメンバーのカードの図
+        rosterPages: [
+          JSON.stringify(
+            pageOf(["cosense-grass"], {
+              image: `https://grass.soui.dev/v1/g/${"c".repeat(32)}/card.svg`,
+            }),
+          ),
+        ],
+      });
+
+      expect((await t.card.ensure("p")).roster).toBe("inserted");
+
+      const names = { project: "p", user: "alice", icon: GYAZO };
+      expect(t.commits[1]?.changes[0].lines.text).toBe(cardLine(t.publicId, names));
+      expect(t.commits[1]?.changes[0].lines.text).toContain(`&i=${GYAZO}]`);
+    });
+
+    it("**プロフィールページが無ければアイコンなしで貼る** (公開プロジェクトでは Worker が引く)", async () => {
+      const t = await harness({ pages: [undefined], rosterPages: [rosterBody] });
+
+      const outcomes = await t.card.ensure("p");
+
+      expect(outcomes).toEqual({ profile: "no-page", roster: "inserted" });
+      const text = t.commits[0]?.changes[0].lines.text ?? "";
+      expect(text).toBe(cardLine(t.publicId, { project: "p", user: "alice" }));
+      expect(text).not.toContain("&i=");
+    });
+  });
+
+  it("**プロフィールページの失敗は全員のページを止めない**", async () => {
+    const t = await harness({ rosterPages: [JSON.stringify(pageOf(ROSTER))] });
+    t.state.results = [
+      { kind: "failed", reason: "timeout" },
+      { kind: "committed", commitId: "c" },
+    ];
+
+    expect(await t.card.ensure("p")).toEqual({ profile: "failed", roster: "inserted" });
+  });
+
+  it("**自分の id とプロジェクトの id は 2 つの貼り先で 1 回だけ引く**", async () => {
+    const t = await harness({ rosterPages: [JSON.stringify(pageOf(ROSTER))] });
+
+    await t.card.ensure("p");
+
+    expect(t.fetched.filter((path) => path === "/api/users/me")).toHaveLength(1);
+    expect(t.fetched.filter((path) => path === "/api/projects/p")).toHaveLength(1);
+  });
+
+  it("**同じページ読み込みでは、貼り先ごとに 1 回だけ確かめる**", async () => {
+    const t = await harness({ rosterPages: [JSON.stringify(pageOf(ROSTER))] });
+
+    expect(await t.card.ensure("p")).toEqual({ profile: "inserted", roster: "inserted" });
+    expect(await t.card.ensure("p")).toEqual({
+      profile: "already-checked",
+      roster: "already-checked",
+    });
+    expect(t.commits).toHaveLength(2);
+  });
+
+  it("**ログに URL・publicId・ページの中身を出さない**", async () => {
+    const t = await harness({ rosterPages: [JSON.stringify(pageOf(ROSTER))] });
+    t.state.results = [{ kind: "rejected", name: "DuplicateTitleError" }];
+
+    await t.card.ensure("p");
+
+    for (const message of [...t.logs, ...t.warnings]) {
+      expect(message).not.toContain(t.publicId);
+      expect(message).not.toMatch(/https?:|grass\.soui|alice|自己紹介/);
     }
   });
 });
