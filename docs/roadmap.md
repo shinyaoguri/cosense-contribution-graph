@@ -1049,7 +1049,7 @@ UserScript が各プロジェクトのプロフィールページにその図を
 | (同上) | **`WORKER_SECRET` は変えられない** | uid の導出鍵。**変えると全利用者の識別子が変わり、失うと再計算できない。必ずバックアップ** |
 | 段階 4 | Google Cloud の OAuth クライアント | **用意済み (2026-09-14)。** ID は `wrangler.jsonc` の `vars`、secret は `production` の Environment secrets (`GOOGLE_CLIENT_SECRET`)。リダイレクト URI は `https://grass.soui.dev/auth/callback`。**同意画面はテスト中で、ブランディングは未設定。** 本番公開の値と手順は段階 4 の「同意画面の本番公開」(Issue #141)。リポジトリ側の準備は済んでいて、コンソールの操作が残る。`openid` スコープのみなら審査は不要 |
 | 段階 4 | プライバシーポリシーの公開先 | **用意済み (2026-09-15、`https://grass.soui.dev/privacy`)。** `docs/privacy.md` を正本のまま配信する (ADR-0018)。Google API Services User Data Policy に従う旨を足した (2026-09-24、Issue #141) |
-| 段階 5 | **Cosense の配布用公開プロジェクト** | **用意済み (2026-09-14、[`/cosense-grass`](https://scrapbox.io/cosense-grass/))。`v1` を公開した (2026-09-15)。** ページは `dev` (開発版) と `v1`… (リリース版)。**`dev` と `v1` には同じバンドルを貼る** (2026-09-15、Issue #95。ADR-0005 の改訂)。貼るのは手元の `cosense` CLI で、CI では自動化しない (ADR-0013 決定 3 の改訂)。メンバーは持ち主だけ |
+| 段階 5 | **Cosense の配布用公開プロジェクト** | **用意済み (2026-09-14、[`/cosense-grass`](https://scrapbox.io/cosense-grass/))。`v1` を公開した (2026-09-15)。** ページは `v1`… (リリース版) で、**固定の開発版ページ `dev` は持たない** (ADR-0005 の 2026-11-29 の改訂。検証は使い捨てのページに貼る)。**検証した版と配る版は同じバンドル** (2026-09-15、Issue #95)。貼るのは手元の `cosense` CLI で、CI では自動化しない (ADR-0013 決定 3 の改訂)。メンバーは持ち主だけ |
 | 公開時 | Bot Fight Mode を OFF | JS 実行を要求するチャレンジは画像ビーコンを静かに壊す |
 
 ---
