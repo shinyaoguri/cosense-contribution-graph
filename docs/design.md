@@ -1512,7 +1512,7 @@ URL は `src/shared/links.ts` に置き、Worker のトップと共用する。�
 
 ### ページへの自動挿入
 
-**ADR-0025。2026-10-07 に決め、段階 10 で実装した (#208。`src/userscript/page-insert.ts`・`cosense-socket.ts`)。実機での commit の受理は未確認** (research §7)。
+**ADR-0025。2026-10-07 に決め、段階 10 で実装した (#208。`src/userscript/page-insert.ts`・`cosense-socket.ts`)。実機での commit の受理は 2026-11-28 に確かめた** (research §4)。
 UserScript が、導入したプロジェクトのページにそのプロジェクトのカードの図の行を貼り続ける。
 **UserScript がページに書く唯一の機能。**
 
