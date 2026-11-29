@@ -234,7 +234,7 @@ Worker の API も `/v1/` を固定し、破壊的変更では `/v2/` へ上げ�
 
 書き込みの上限に達した日は記録が受け付けられず、翌日に再送される。データは失われない。
 
-配布ページへの貼り付けは手元の `npm run paste -- <page>` で行い、**CI では自動化しない** —
+配布ページへの貼り付けは手元の `npm run paste:build` / `npm run paste:point -- v1` で行い、**CI では自動化しない** —
 Cosense の Personal Access Token はスコープが無くアカウント全体にアクセスできるので、CI の Secrets に置かない (ADR-0013)。
 
 問い合わせは [Issue](https://github.com/shinyaoguri/cosense-contribution-graph/issues) で受ける。

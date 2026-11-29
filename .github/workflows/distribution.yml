@@ -76,6 +76,8 @@ jobs:
           REASON: ${{ steps.compare.outputs.reason }}
           DETAIL: ${{ steps.compare.outputs.detail }}
           URL: ${{ steps.compare.outputs.url }}
+          # ポインタを辿ったときの行き先 (`b-<build>`)。本体を直接持つページなら空
+          TARGET: ${{ steps.compare.outputs.target }}
           BUNDLE_SHA: ${{ steps.compare.outputs.bundle_sha }}
           BUNDLE_BYTES: ${{ steps.compare.outputs.bundle_bytes }}
           PAGE_SHA: ${{ steps.compare.outputs.page_sha }}
@@ -104,10 +106,10 @@ jobs:
             title="配布ページを判定できない ($REASON): /cosense-grass/$PAGE"
             case "$REASON" in
               page_missing)
-                fix="1. ページを戻すなら、Cosense で \`$PAGE\` を作って \`code:script.js\` を置き、\`npm run paste -- $PAGE\` で貼る
+                fix="1. ページを戻すなら、\`npm run paste:build\` で本体のページを確かめてから \`npm run paste:point -- $PAGE --create\` で作る (ポインタの行き先が消えたときも同じ)
           2. そのページを配るのをやめたなら、\`.github/workflows/distribution.yml\` の \`PAGE\` を見張る相手に変える" ;;
               code_missing)
-                fix="1. ページはあるが \`code:script.js\` にコードの行が 1 行も無い。\`npm run paste -- $PAGE\` で貼る (中身が空のコード記法は配信されない。Issue #218)" ;;
+                fix="1. ページはあるが \`code:script.js\` にコードの行が 1 行も無い。\`npm run paste:point -- $PAGE\` で貼る (中身が空のコード記法は配信されない。Issue #218)" ;;
               bundle_missing)
                 fix="1. ワークフローの \`npm run build:userscript\` が失敗している。[run]($RUN_URL) のログを見る" ;;
               *)
@@ -139,15 +141,16 @@ jobs:
           | | SHA-256 | バイト |
           |---|---|---|
           | main から作ったバンドル | \`$BUNDLE_SHA\` | $BUNDLE_BYTES |
-          | 配布ページ | \`$PAGE_SHA\` | $PAGE_BYTES |
+          | 配布ページ${TARGET:+ (→ \`$TARGET\`)} | \`$PAGE_SHA\` | $PAGE_BYTES |
 
           最終確認: $stamp ([run]($RUN_URL))。この本文は毎日の実行で上書きされ、一致したら自動で閉じる。
 
           ## 直し方
 
           1. main で \`npm run build:userscript\` を走らせる
-          2. \`dist/userscript.js\` の中身を、配布ページの \`code:script.js\` ブロックに貼り替える
-          3. 次の実行 (または Actions の Distribution を手で実行) で閉じる
+          2. \`npm run paste:build\` で本体をビルドごとのページ \`b-<build>\` に貼り、自分のページで import して確かめる
+          3. \`npm run paste:point -- $PAGE\` で \`$PAGE\` をそのページに向ける (ADR-0005 の 2026-11-29 の改訂 (2))
+          4. 次の実行 (または Actions の Distribution を手で実行) で閉じる
 
           配布ページは取得のたびにキャッシュを避けて読んでいる。利用者に届くのは、エッジのキャッシュ (最長 2 時間) が切れた後になりうる (research §2)。
 
