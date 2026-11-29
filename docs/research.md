@@ -78,6 +78,23 @@ UserScript から scrapbox.io 自身へ WebSocket を開くのは CSP の範囲�
 
 本体がこの接続で何を送っているかは §4 の「同一オリジンの WebSocket で commit を送る経路」。
 
+### 毎日の見張りで確かめている事実 (基準日 2026-11-29、ADR-0030)
+
+**`scripts/watch-cosense.ts` が毎日確かめている** (`.github/workflows/cosense-watch.yml`)。見張りが ❌ を出したら、この節と §4 の該当する記述を実測で直す。
+以下は 2026-11-29 に、**ログインせずに** Node 24 の `fetch` と `WebSocket` で取った。
+
+| 対象 | 結果 |
+|---|---|
+| `https://scrapbox.io/cosense-grass/` の CSP | `img-src * data: blob:`、`connect-src` に `'self'` と `wss://scrapbox.io`。2026-09-11 の記録と同じ |
+| `wss://scrapbox.io/socket.io/?EIO=4&transport=websocket` | 約 0.7 秒で `0{"sid":…,"upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}`。**Origin ヘッダを付けなくても開く** |
+| 続けて `40{"protocolVersion":2}` を送る | **`44{"message":"You are not logged in yet."}`** (CONNECT_ERROR)。ログイン済みなら `40{"sid":…}` (上の表) |
+| `/api/users/me` | 200 `{"isGuest":true}` |
+| `/api/pages/v2/cosense-grass/v1`・`/api/pages/cosense-grass/v1` | どちらも `id`・`user.id`・`created`・`commitId`・`lines` を含む |
+| `/api/projects/cosense-grass` | `id` を含む |
+| 本体のバンドル `/assets/index.js` | 約 1.4MB で、**分割されていて `lines:changed`・`addMenu`・`protocolVersion` の文字列を含まない**。中身の文字列で仕様の変化は追えない。`Last-Modified` は 2026-11-28 17:19:58 GMT で、ほぼ毎日変わるので判定に使わず参考に出すだけ |
+
+**ログインが要る仕様 (`window.scrapbox` のイベント、commit の ack) はこの見張りでは見えない。** それが壊れたときは、Worker の `/v1/health.json` (日ごとの送り手の数) が 0 になることで気付く。
+
 ### 画像リクエストの仕様上の制約
 
 - 画像は `keepalive` を持てない。ページ破棄時に

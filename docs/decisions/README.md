@@ -39,3 +39,4 @@
 | [ADR-0027](0027-help-icon.md) | 草の図の右下に、配布プロジェクトへのヘルプのアイコンを置く | 2026-10-08 |
 | [ADR-0028](0028-private-project-icon.md) | 非公開プロジェクトのアイコンは、UserScript が渡す Gyazo の画像 ID で取る | 2026-10-08 |
 | [ADR-0029](0029-project-roster-page.md) | プロジェクト全員のカードは、そのプロジェクトの `cosense-grass` ページに各自の UserScript が 1 行ずつ貼って集める | 2026-11-28 |
+| [ADR-0030](0030-cosense-watch.md) | Cosense の仕様の変化は、受信の途絶 (`/v1/health.json`) と外形の見張りを毎日 GitHub Actions で回して気付く | 2026-11-29 |
