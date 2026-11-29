@@ -228,6 +228,21 @@ code:script.js
 自分のページの `code:script.js` は、ページ内のすべての `code:script.js` を上から連結した 1 つのファイルとして
 配信される。既存の UserScript と並べて置いても、配布側は import の 1 行を足すだけでよい。
 
+### ポインタのページからの入れ子の import (2026-11-29 実測)
+
+**1 行の import だけを持つページを import すると、その先のページまで取得して評価する** (ADR-0005 の 2026-11-29 の改訂 (2)、#255)。
+`/cosense-grass/try-pointer` に `import "/api/code/cosense-grass/b-2592cb83ad55/script.js";` の 1 行だけを置き、
+Claude Code の built-in ブラウザ (Chromium) で `https://scrapbox.io/cosense-grass/` を開いて、
+コンソールから `await import("/api/code/cosense-grass/try-pointer/script.js?nocache=…")` を呼んだ。
+
+- 例外は出ず、`performance.getEntriesByType("resource")` に `try-pointer/script.js` と `b-2592cb83ad55/script.js` の 2 件が並んだ
+- 行き先の `b-…` はクエリなしの素の URL で取得される (ポインタに書いた URL のまま)。**貼り終わる前の `b-…` を指すポインタを作らない** (下の #244 と同じ理由)
+- 確かめたのは動的 import。Cosense が注入する `<script type="module" crossorigin="use-credentials">` からの静的 import は、
+  同じオリジンなので credentials mode の違いは効かないと見ているが、自分のページの import を `try-pointer` に変えて確かめたのはまだ
+
+同じ日に、`npm run paste:build` で 3,723 行のバンドルを新しいページ `b-2592cb83ad55` に貼った (挿入 6 回・切り替え・削除 1 回で 34 秒)。
+**新しいページなので 503 は 1 回も出なかった** (同じページの貼り替えでは新旧 2 本ぶんの区間に 503 が続いた。下の research §4、#180)。
+
 ### 配布ページの `script.js` はエッジで 2 時間キャッシュされる (2026-09-14 実測)
 
 **`https://scrapbox.io/api/code/<project>/<page>/script.js` は Cloudflare のエッジにキャッシュされる。** 元のサーバの応答に

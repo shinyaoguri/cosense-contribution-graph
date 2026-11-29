@@ -1,8 +1,18 @@
-// 配布ページ (Cosense の公開プロジェクト /cosense-grass) の `code:script.js` を、
-// 手元のバンドルで全面差し替えする (ADR-0013 決定 3 の 2026-09-15 の改訂、Issue #105)。
+// 配布ページ (Cosense の公開プロジェクト /cosense-grass) へバンドルを貼る (ADR-0013 決定 3 の 2026-09-15 の改訂、Issue #105)。
 //
-//   node scripts/paste-distribution.ts <page> [bundle] [--allow-stale]
-//   npm run paste -- dev
+//   npm run paste:build [-- <bundle>] [--allow-stale]     本体をビルドごとのページ b-<build> に貼る
+//   npm run paste:point -- <pointer> [b-<build>] [--create] [--allow-stale]
+//                                                         pointer (v1 など) を b-<build> への 1 行の import にする
+//
+// ## 本体はビルドごとの不変のページ、利用者が import する v1 は 1 行のポインタ (ADR-0005 の 2026-11-29 の改訂、#255)
+//
+//   v1:          import "/api/code/cosense-grass/b-<build>/script.js";
+//   b-<build>:   指紋の行 + 本体。build は指紋の 12 桁 (scripts/bundle-fingerprint.ts)
+//
+// - 大きい本体は**新しいページに貼るだけ**なので、新旧 2 本が 1 ページに載って 503 が続く問題 (#180) を踏まない
+// - `b-<build>` は作った後は触らない。**古い版もページとして残る**ので、戻すときは `paste:point` で v1 の 1 行を向け直す
+// - 貼り終わる前の `b-<build>` を素の URL で開くと、その中身が 2 時間キャッシュされる (#244)。このスクリプトは
+//   `?nocache=` を付けて読む `check-distribution.sh` しか使わない。**貼り終わるまで import もブラウザで開くこともしない**
 //
 // **貼る前に 2 つ確かめる** (#137・#138)。どちらも書き込みの前なので、止まっても配布ページは変わらない。
 // - **作業ツリーが最新の main か。** `HEAD` が `origin/main` と同じコミットで、追跡しているファイルに変更が無いこと。
@@ -39,7 +49,7 @@ import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
-import { parseFingerprint } from "./bundle-fingerprint.ts";
+import { buildId, parseFingerprint } from "./bundle-fingerprint.ts";
 
 const execFile = promisify(execFileCallback);
 
@@ -327,6 +337,90 @@ export async function pasteBundle(
 /** 貼る前の検査で止めたことを表す。**何も書き込んでいない**ので、再開の案内は付けない */
 export class PreflightError extends Error {}
 
+// ---- ビルドごとのページとポインタ (#255) ----
+
+/** ビルドごとのページ名。`b-` + 指紋の build 12 桁 */
+const BUILD_PAGE = /^b-[0-9a-f]{12}$/;
+
+/** バンドルを置くページの名前。**指紋が無いか本体と合わなければ断る** (どのコードか分からないページを作らない) */
+export function buildPageName(bundleText: string): string {
+  const fingerprint = parseFingerprint(bundleText);
+  if (fingerprint === undefined) {
+    throw new PreflightError("バンドルの先頭に指紋が無い。`npm run build:userscript` で作り直す");
+  }
+  if (fingerprint.build !== buildId(bundleText)) {
+    throw new PreflightError(
+      `バンドルの指紋 (${fingerprint.build}) が本体 (${buildId(bundleText)}) と合わない。` +
+        "`npm run build:userscript` で作り直す",
+    );
+  }
+  return `b-${fingerprint.build}`;
+}
+
+/** ポインタのページの中身。**この 1 行だけ**にする (`check-distribution.sh` は 1 行だけのときに辿る) */
+export function pointerText(target: string): string {
+  return `import "/api/code/cosense-grass/${target}/script.js";`;
+}
+
+/** ポインタの中身から行き先を読む。ポインタでなければ `undefined` */
+export function parsePointer(code: string): string | undefined {
+  return /^import "\/api\/code\/cosense-grass\/([A-Za-z0-9_-]+)\/script\.js";?$/.exec(code)?.[1];
+}
+
+/**
+ * ページの `code:script.js` の中身 (インデントを外して改行でつないだもの)。見出しが無ければ `undefined`。
+ * 同名のコード記法が 2 つ目以降にあっても見ない (このスクリプトが作るページは 1 つだけ)
+ */
+export function codeOf(page: Page): string | undefined {
+  const title = page.lines.findIndex((line) => line.text === SCRIPT_TITLE);
+  if (title === -1) {
+    return undefined;
+  }
+  const code: string[] = [];
+  for (const line of page.lines.slice(title + 1)) {
+    if (!inCodeBlock(line.text)) {
+      break;
+    }
+    code.push(line.text.slice(INDENT.length));
+  }
+  return code.join("\n");
+}
+
+/**
+ * ポインタを向けてよいビルドのページか。問題が無ければ `undefined`。
+ * **ページ名・指紋・本体の 3 つが合うこと** — 貼りかけのページや、手で書き換えたページに利用者を向けない
+ */
+export function buildPageProblem(name: string, page: Page | undefined): string | undefined {
+  if (!BUILD_PAGE.test(name)) {
+    return `${name} はビルドのページの名前 (b-<12 桁>) でない`;
+  }
+  const code = page === undefined ? undefined : codeOf(page);
+  if (code === undefined || code === "") {
+    return `${name} が無いか、code:script.js が空 (先に \`npm run paste:build\` で貼る)`;
+  }
+  const build = parseFingerprint(code)?.build;
+  if (build !== name.slice(2) || buildId(code) !== build) {
+    return `${name} の中身が名前と合わない (指紋 ${build ?? "なし"}・本体 ${buildId(code)})。貼りかけか、手で書き換えられた`;
+  }
+  return undefined;
+}
+
+/** 新しく作るビルドのページの本文。**コード記法は仮の 1 行で作り、本体は `pasteBundle` で入れる** */
+export function newBuildPageBody(name: string): string {
+  return [
+    name,
+    SCRIPT_TITLE,
+    `${INDENT}// 貼り付け中`,
+    "",
+    "cosense-grass のビルド。v1 などのポインタから import される。中身を書き換えない (リポジトリの ADR-0005)",
+  ].join("\n");
+}
+
+/** 新しく作るポインタのページの本文 (1 回で作り終わる) */
+export function newPointerPageBody(name: string, target: string): string {
+  return [name, SCRIPT_TITLE, `${INDENT}${pointerText(target)}`].join("\n");
+}
+
 export type WorktreeState = {
   readonly head: string;
   readonly originMain: string;
@@ -361,26 +455,66 @@ export function worktreeProblems(state: WorktreeState): string[] {
   return problems;
 }
 
-export type Args = {
-  readonly page: string | undefined;
-  readonly bundlePath: string | undefined;
-  readonly allowStale: boolean;
-};
+export type Args =
+  | {
+      readonly command: "build";
+      readonly bundlePath: string | undefined;
+      readonly allowStale: boolean;
+    }
+  | {
+      readonly command: "point";
+      readonly pointer: string;
+      /** 省略したら手元のバンドルの build */
+      readonly target: string | undefined;
+      /** ポインタのページが無ければ作る。綴り違いで公開ページを作らないよう、明示したときだけ */
+      readonly create: boolean;
+      readonly allowStale: boolean;
+    };
 
-/** `<page> [bundle] [--allow-stale]`。**知らないフラグは断る** (綴り違いで検査を外したつもりになるのを防ぐ) */
+/**
+ * `build [bundle] [--allow-stale]` / `point <pointer> [b-<build>] [--create] [--allow-stale]`。
+ * **知らないサブコマンドとフラグは断る** (綴り違いで検査を外したつもりになるのを防ぐ)
+ */
 export function parseArgs(argv: readonly string[]): Args {
+  const [command, ...rest] = argv;
   const positional: string[] = [];
-  let allowStale = false;
-  for (const arg of argv) {
-    if (arg === "--allow-stale") {
-      allowStale = true;
-    } else if (arg.startsWith("--")) {
-      throw new PreflightError(`知らないフラグ: ${arg} (使えるのは --allow-stale だけ)`);
-    } else {
+  const flags = new Set<string>();
+  const known = command === "point" ? ["--allow-stale", "--create"] : ["--allow-stale"];
+  for (const arg of rest) {
+    if (!arg.startsWith("--")) {
       positional.push(arg);
+    } else if (known.includes(arg)) {
+      flags.add(arg);
+    } else {
+      throw new PreflightError(`知らないフラグ: ${arg} (使えるのは ${known.join(" ")})`);
     }
   }
-  return { page: positional[0], bundlePath: positional[1], allowStale };
+  const allowStale = flags.has("--allow-stale");
+  if (command === "build") {
+    if (positional.length > 1) {
+      throw new PreflightError(`build に渡せるのはバンドルのパスだけ: ${positional.join(" ")}`);
+    }
+    return { command, bundlePath: positional[0], allowStale };
+  }
+  if (command === "point") {
+    const [pointer, target, ...extra] = positional;
+    if (pointer === undefined || extra.length > 0) {
+      throw new PreflightError(
+        "point <pointer> [b-<build>] の形で渡す (例: npm run paste:point -- v1)",
+      );
+    }
+    // ビルドのページをポインタにすると、不変のはずの本体を書き換えてしまう
+    if (BUILD_PAGE.test(pointer)) {
+      throw new PreflightError(`${pointer} はビルドのページ。ポインタにはしない`);
+    }
+    if (target !== undefined && !BUILD_PAGE.test(target)) {
+      throw new PreflightError(`行き先はビルドのページ (b-<12 桁>) にする: ${target}`);
+    }
+    return { command, pointer, target, create: flags.has("--create"), allowStale };
+  }
+  throw new PreflightError(
+    `サブコマンドを渡す: build か point (受け取ったもの: ${command ?? "なし"})`,
+  );
 }
 
 const COSENSE_SETUP =
@@ -566,17 +700,29 @@ async function readState(path: string): Promise<State | undefined> {
   }
 }
 
-async function main(): Promise<void> {
-  if (process.env.CI) {
-    throw new Error("CI では走らせない (PAT を Secrets に置かない。ADR-0013 決定 3)");
-  }
-  const { page, bundlePath = "dist/userscript.js", allowStale } = parseArgs(process.argv.slice(2));
-  if (page === undefined) {
-    throw new PreflightError("ページ名を渡す (例: npm run paste -- dev)");
-  }
+type FetchedPage = Page & { persistent?: boolean };
 
-  // **配信物と比べるより前に確かめる。** 古い手元のバンドルが配布ページと一致して「何もしない」で終わると、
-  // 修正が届いていないのに成功して見える (#138)。CLI が無いことも、配布ページを読む前に分かるようにする (#137)
+const readPage = async (name: string): Promise<FetchedPage> =>
+  JSON.parse(await cosense(["readPage", `${PROJECT_URL}/${name}`])) as FetchedPage;
+
+/** 新しいページを作る (`previewEdit --new`)。1 行目が題 */
+async function createPage(body: string, log: (message: string) => void): Promise<void> {
+  await withRetries(
+    async () => {
+      const preview = await cosense(["previewEdit", "--new", PROJECT_URL], body);
+      const previewId = field(preview, "previewId");
+      if (previewId === undefined) {
+        throw new Error(`previewId を読めなかった: ${preview.slice(0, 200)}`);
+      }
+      await cosense(["submitEdit", PROJECT_URL, previewId]);
+    },
+    "ページを作る",
+    { log, wait },
+  );
+}
+
+/** 作業ツリーが最新の main か (#138)。`--allow-stale` なら見ない */
+async function preflight(allowStale: boolean): Promise<void> {
   if (!allowStale) {
     const problems = worktreeProblems(await inspectWorktree());
     if (problems.length > 0) {
@@ -584,50 +730,27 @@ async function main(): Promise<void> {
     }
   }
   await cosense(["--version"]);
+}
 
-  const bundleText = await readFile(bundlePath, "utf8");
-  const statePath = `dist/paste-${page}.state.json`;
-  const log = (message: string) => console.log(message);
+/**
+ * `name` の `code:script.js` を `text` に差し替える。途中で止まっても同じコマンドで続きから再開する。
+ * **`fetched` は差し替える前のページ** (消す行はここからだけ決める。#105)
+ */
+async function replaceCode(
+  name: string,
+  fetched: Page,
+  text: string,
+  log: (message: string) => void,
+): Promise<void> {
+  const statePath = `dist/paste-${name}.state.json`;
   const previous = await readState(statePath);
-
-  // 貼る前に配信物と比べる。**既に一致していれば何もしない** (同じ中身で commit を増やさない)。
-  // ただし途中経過があれば続ける — 切り替えた後に止まると、配信物は一致しても古い行が残っている。
-  // 比べるのは指紋の行を除いた本体で、指紋が付いているかはページを読んでから `alreadyPasted` で見る
-  const check = await execFile("./scripts/check-distribution.sh", [page, bundlePath]).catch(
-    (error: { code?: number; stdout?: string; stderr?: string }) => error,
-  );
-  if ("code" in check && check.code === 2) {
-    throw new Error(`配信物を取得できなかった: ${check.stderr ?? ""}`);
-  }
-  const readPage = async () =>
-    JSON.parse(await cosense(["readPage", `${PROJECT_URL}/${page}`])) as Page & {
-      persistent?: boolean;
-    };
-  const fetched = await readPage();
-  if (fetched.persistent === false) {
-    throw new Error(`ページ ${page} がまだ無い。Cosense で code:script.js だけ作ってから貼る`);
-  }
-  if (
-    alreadyPasted({
-      bodyMatches: !("code" in check),
-      resuming: previous?.page === page,
-      page: fetched,
-      bundleText,
-    })
-  ) {
-    log(
-      `配布ページ ${page} は既に手元のバンドルと一致している (build ${parseFingerprint(bundleText)?.build})。何もしない`,
-    );
-    return;
-  }
-
-  const bundleSha = sha256(bundleText);
+  const bundleSha = sha256(text);
   let resume: State | undefined;
-  if (previous?.pageId === fetched.id && previous.page === page) {
+  if (previous?.pageId === fetched.id && previous.page === name) {
     if (previous.bundleSha !== bundleSha) {
       throw new Error(
-        `前回の途中経過 (${statePath}) が別のバンドルのもの。` +
-          "配布ページに中途半端な行が残っているので、Cosense で確かめてから消す",
+        `前回の途中経過 (${statePath}) が別の中身のもの。` +
+          "ページに中途半端な行が残っているので、Cosense で確かめてから消す",
       );
     }
     // #166 より前の形 (宛先と古い見出しを持たない) からは続けられない
@@ -647,14 +770,14 @@ async function main(): Promise<void> {
   }
 
   const remember = async (done: Progress) => {
-    const state: State = { page, pageId: fetched.id, bundleSha, ...done };
+    const state: State = { page: name, pageId: fetched.id, bundleSha, ...done };
     await writeFile(statePath, JSON.stringify(state));
   };
 
-  log(`${page}: ${fetched.lines.length} 行 / バンドル ${bundleText.length} バイト`);
-  await pasteBundle(fetched, bundleText, {
+  log(`${name}: ${fetched.lines.length} 行 / 新しい中身 ${text.length} バイト`);
+  await pasteBundle(fetched, text, {
     apply: makeApply(fetched.id, log),
-    readPage,
+    readPage: () => readPage(name),
     log,
     remember,
     ...(resume
@@ -671,10 +794,116 @@ async function main(): Promise<void> {
       : {}),
   });
   await rm(statePath, { force: true });
+}
+
+/** 本体をビルドごとのページ `b-<build>` に貼る。無ければ作る */
+async function pasteBuild(bundlePath: string, log: (message: string) => void): Promise<void> {
+  const bundleText = await readFile(bundlePath, "utf8");
+  const name = buildPageName(bundleText);
+  const resuming = (await readState(`dist/paste-${name}.state.json`))?.page === name;
+
+  let fetched = await readPage(name);
+  if (fetched.persistent === false) {
+    log(`${name} を作る`);
+    await createPage(newBuildPageBody(name), log);
+    fetched = await readPage(name);
+    if (fetched.persistent === false) {
+      throw new Error(`${name} を作ったはずが、まだ無い`);
+    }
+  } else {
+    // 既にある。**中身が同じなら何もしない** (不変のページを貼り直さない)
+    const check = await execFile("./scripts/check-distribution.sh", [name, bundlePath]).catch(
+      (error: { code?: number; stdout?: string; stderr?: string }) => error,
+    );
+    if ("code" in check && check.code === 2) {
+      throw new Error(`配信物を取得できなかった: ${check.stderr ?? ""}`);
+    }
+    if (alreadyPasted({ bodyMatches: !("code" in check), resuming, page: fetched, bundleText })) {
+      log(`${name} は既に手元のバンドルと一致している。何もしない`);
+      return;
+    }
+  }
+
+  await replaceCode(name, fetched, bundleText, log);
 
   // 配信物と手元のバンドルを SHA-256 で突き合わせる (末尾の改行だけは Cosense 側に無い)
-  const { stdout } = await execFile("./scripts/check-distribution.sh", [page, bundlePath]);
+  const { stdout } = await execFile("./scripts/check-distribution.sh", [name, bundlePath]);
   log(stdout.trim());
+  log(
+    `次は \`npm run paste:point -- v1 ${name}\` で v1 を向ける (先に自分のページで ${name} を import して確かめる)`,
+  );
+}
+
+/** ポインタ (`v1` など) を `target` への 1 行の import にする */
+async function point(
+  args: Extract<Args, { command: "point" }>,
+  bundlePath: string,
+  log: (message: string) => void,
+): Promise<void> {
+  const target = args.target ?? buildPageName(await readFile(bundlePath, "utf8"));
+  // **向ける前に行き先を確かめる。** 貼りかけ・手で書き換えたページに全利用者を向けない
+  const targetPage = await readPage(target);
+  const problem = buildPageProblem(
+    target,
+    targetPage.persistent === false ? undefined : targetPage,
+  );
+  if (problem !== undefined) {
+    throw new PreflightError(problem);
+  }
+
+  const text = pointerText(target);
+  const fetched = await readPage(args.pointer);
+  if (fetched.persistent === false) {
+    if (!args.create) {
+      throw new PreflightError(
+        `${args.pointer} がまだ無い。新しいポインタを作るなら --create を付ける (公開ページなので綴りを確かめる)`,
+      );
+    }
+    log(`${args.pointer} を作って ${target} に向ける`);
+    await createPage(newPointerPageBody(args.pointer, target), log);
+  } else {
+    const current = codeOf(fetched);
+    if (current === text) {
+      log(`${args.pointer} は既に ${target} を向いている。何もしない`);
+      return;
+    }
+    const from = current === undefined ? undefined : parsePointer(current);
+    log(`${args.pointer}: ${from ?? "(本体を直接持っている)"} → ${target}`);
+    await replaceCode(args.pointer, fetched, `${text}\n`, log);
+  }
+
+  const after = await readPage(args.pointer);
+  if (codeOf(after) !== text) {
+    throw new Error(`${args.pointer} の中身が ${JSON.stringify(text)} になっていない`);
+  }
+  log(`OK: ${args.pointer} → ${target}`);
+  // 手元のバンドルを向けたときは、配信物まで突き合わせる (ポインタを辿って本体を比べる)
+  if (args.target === undefined) {
+    const { stdout } = await execFile("./scripts/check-distribution.sh", [
+      args.pointer,
+      bundlePath,
+    ]);
+    log(stdout.trim());
+  }
+}
+
+async function main(): Promise<void> {
+  if (process.env.CI) {
+    throw new Error("CI では走らせない (PAT を Secrets に置かない。ADR-0013 決定 3)");
+  }
+  const args = parseArgs(process.argv.slice(2));
+  const log = (message: string) => console.log(message);
+
+  // **配信物と比べるより前に確かめる。** 古い手元のバンドルが配布ページと一致して「何もしない」で終わると、
+  // 修正が届いていないのに成功して見える (#138)。CLI が無いことも、配布ページを読む前に分かるようにする (#137)。
+  // 行き先を名前で渡した point は手元のバンドルを使わない (差し戻しなど) ので、作業ツリーを見ない
+  await preflight(args.allowStale || (args.command === "point" && args.target !== undefined));
+
+  if (args.command === "build") {
+    await pasteBuild(args.bundlePath ?? "dist/userscript.js", log);
+  } else {
+    await point(args, "dist/userscript.js", log);
+  }
 }
 
 // CLI として起動したときだけ走らせる (テストから import しても何もしない)
