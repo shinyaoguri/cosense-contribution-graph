@@ -438,6 +438,9 @@ Ed25519 はブラウザ普及率 88% なので単独採用しない。
 
 **`users` はデバイス登録でも作らなかった** (2026-09-14、Issue #61)。登録に要るのは `keys` と `graphs` だけで、
 読むコードも書くコードも無い。`tz` の設定か `last_seen` の記録が要るときに作る。
+
+**`health` は Cosense の見張りと一緒に作った** (2026-11-29、`migrations/0007_health.sql`、ADR-0030、Issue #253)。
+`(day, senders, checked)` だけで、**uid もプロジェクトも持たない。** 書くのは Cron だけで、受け口は触らない (§6 の Cron)。
 `users.last_seen` と `keys.last_seen` は送信のたびの書き込みになるのに §11 の予算に入っていないので、
 そのときに要否を決める。**`users.ver` は作るときに落とす。** 「ETag 兼用」だったが、
 ETag を本文の SHA-256 にした (ADR-0015 決定 2) ので使い道が無い。
@@ -872,6 +875,21 @@ UserScript からは読めない (CSP に受信方向が無い) ので、Worker 
 - **段階 3 以降も残す。** 段階 8 の設定画面の「接続テスト」に使う。Bot Fight Mode のように画像ビーコンを
   静かに壊す要因を、利用者が切り分けられる
 
+### `GET /v1/health.json` — 健康値 (日ごとの送り手の数)
+
+2026-11-29 に足した (ADR-0030、Issue #253)。Cosense の仕様が変わって記録が届かなくなったことに、外から気付くため。
+読むのは GitHub Actions の見張り (`scripts/watch-cosense.ts`、`.github/workflows/cosense-watch.yml`)。
+
+```json
+{ "checked": "2026-11-29T03:17:00.000Z", "days": [{ "day": "2026-11-28", "senders": 1 }] }
+```
+
+- **返すのは日付と人数だけ。** uid・プロジェクト・時刻は出さない。公開してよいことはプライバシーポリシーの「共有される範囲」に書いてある
+- **ここでは daily を数えない。** Cron が数えて置いた `health` の行 (高々 30 行) を読むだけ。未認証で叩ける URL から全走査させると、D1 の rows read を外から食われる
+- `checked` は Cron が最後に数えた時刻。**一度も数えていなければ `null` で `days` は空**
+- `days` の `day` はクライアントのローカル日付 (daily と同じ)。0 人の日も 0 で入る (数えていない日と見分けるため)
+- `Cache-Control: public, max-age=3600` と ETag。D1 に届かなければ 503
+
 ### `GET /v1/g/{publicId}/card.svg`・`/v1/g/{publicId}.svg`・`/v1/g/{publicId}/overview.svg` — 図
 
 **ADR-0026。2026-10-08 に決め、段階 11 で実装した (#220)。** 草・概観・カードを 1 つの描画にまとめた。**3 つの経路は同じ描画で、既定の形だけが違う** (どれも同じクエリを受ける)。
@@ -1026,6 +1044,8 @@ SVG に出る外からの文字列はプロジェクト名とユーザー名だ�
 - 30 日以上送信のない `uid` をログ出力する。**`users.last_seen` が要るので段階 4 以降**
 - **時間帯の区間 (§4) が NULL で、`daybits` が残っている `daily` の行を遡って埋める** (ADR-0024。#209 で実装、`backfillDailySegments`。1 回 500 行まで、#208)。
   1 回あたりの行数に上限を設け、書き込みの予算 (§11) を守る
+- **日ごとの送り手の数を `health` に置く** (2026-11-29、ADR-0030、`src/worker/health.ts` の `recordHealth`)。今日から 14 日を遡って数え直し
+  (遅れて届く記録を拾い直すため)、30 日より古い行を消す。daily の全走査は 1 日 1 回で、書き込みは 15 行ほど。**最後に呼ぶ**ので、前の段が落ちると `checked` が古くなり見張りが気付く
 
 ---
 
@@ -1808,6 +1828,15 @@ Cron で日次の要約をログに出す。UserScript 側のエラーは送ら�
 **Google の OAuth クライアントは 6 か月使われないと自動で消える** (トークンの要求も設定の変更も無い状態。
 research §6、Issue #141)。削除の 30 日前に Google Cloud の連絡先へメールが来る。サインインは端末を足すときだけなので、
 利用が少ない時期は本当に 6 か月空きうる。メールが来たら `/auth/start` を 1 回通せば止まる。
+
+**Cosense の仕様の変化は、GitHub Actions が毎日見張る** (ADR-0030、Issue #253)。`.github/workflows/cosense-watch.yml` が
+`scripts/watch-cosense.ts` を走らせ、結果を Issue 1 本 (ラベル `watch: cosense`) に書く。全部 ok に戻れば閉じる。
+
+- **外形** — ログインせずに叩ける仕様 (CSP の `img-src *`、`/api/users/me`・`/api/pages/v2`・`/api/pages`・`/api/projects` の形、
+  WebSocket の open から未ログインの CONNECT_ERROR まで)。**判定は UserScript 本体の読み取り関数をそのまま使う**
+- **受信の途絶** — `/v1/health.json`。数え終わった直近 3 日の送り手が 0 で、その前の 14 日に届いていれば知らせる。
+  ログインが要る経路 (`window.scrapbox` のイベント、ビーコンの送信) が壊れたときはここにだけ表れる
+- required にしない (外の都合で赤くなる)。取得できずに判定できないときも同じ Issue で知らせる (Issue #238)
 
 ### 配布
 

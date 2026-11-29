@@ -115,6 +115,10 @@ the UserScript takes the ID from the image of your username page in the browser 
 it receives the ID only to draw the image. **Anyone who knows a Gyazo URL can open the image, so a person who receives a share URL can open the icon image at its original size,
 in addition to the small icon drawn in the image.** **If you do not want to show it, remove `i=...` from the URL** (the image is then drawn without an icon).
 
+**The daily number of users of the whole service is public** (`/v1/health.json`). It exists so that we notice when a change in Cosense stops records from arriving,
+and it shows only **how many users sent records on each day**, for the last 30 days. It does not include which users, which projects, or what time.
+However, while there are few users, this number reveals **whether someone used the service on a given day.**
+
 ## Writing to Cosense pages
 
 The UserScript automatically writes a line with the project's card image to the following two pages in each project where you installed it.

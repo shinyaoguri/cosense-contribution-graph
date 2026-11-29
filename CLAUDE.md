@@ -23,6 +23,8 @@ Cosense (旧 Scrapbox) の活動を草として可視化する。成果物は **
 期間 (`span=half|year`) とマス (`cell=slot|day`) で 4 つの形を描き、`{publicId}.svg` は「1 年 × 1 日」を既定にした同じ描画、`overview.svg` は廃止してカードを返す。
 **外寸は `src/shared/grass.ts` の `GRASS_SIZES` が正本で、`<img>` の寸法を手で書かない。** ダイアログは 1 枚の図と形の切り替え (期間・マス) で、URL は選んだ形から `grassUrl` で作る。
 **アイコンは Worker が未認証で Cosense から引くので、非公開プロジェクトでは取れない。** UserScript が自分のページの `image` から Gyazo の画像 ID だけを取り出して図の URL の `i=` に添え、Worker が ID から Gyazo の URL を組み立てて取る (ADR-0028。Gyazo 以外は非公開では出ないまま)。
+**Cosense の仕様の変化は `cosense-watch.yml` が毎日見張る** (ADR-0030): ログインせずに叩ける仕様を UserScript 本体の読み取り関数で判定し (`scripts/watch-cosense.ts`)、
+受信の途絶を Worker の `/v1/health.json` (Cron が数える日ごとの送り手の数。数字だけで公開) で見て、Issue 1 本 (`watch: cosense`) で知らせる。
 本番は `https://grass.soui.dev` (独自ドメイン。`cosense-grass.soui.workers.dev` も有効) で、デモの草 `/v1/g/demo.svg` がある。設計の正本は `docs/`。
 
 ## docs の読み方
@@ -53,7 +55,7 @@ npm run dev                  # wrangler dev。/__scheduled で Cron を叩ける
 
 **`check-links.sh` は外部 URL を見ない。意図的。** 一次情報への出典を大量に持つので、到達性を CI で
 見ると先方の都合で赤くなる。出典の鮮度は `research.md` の基準日付きの記述で人間が管理する。
-外部を見るのは配布ページの見張り (`distribution.yml`、Issue #47) だけで、これも required にしない。
+外部を見るのは配布ページの見張り (`distribution.yml`、Issue #47) と Cosense の見張り (`cosense-watch.yml`、ADR-0030) だけで、どちらも required にしない。
 
 テスト中の「Missing required secrets」は**設計どおりで失敗ではない** (`secrets.required` を宣言していて、
 CI に秘密を置かない)。ローカルで消したいときは `.dev.vars.example` を `.dev.vars` にコピーする。
