@@ -133,7 +133,7 @@ src/userscript/
   auth.ts                   サインインのポップアップ、postMessage とコードの貼り付けの受信、登録
   sign-in-dialog.ts         サインインのダイアログ (段階 8 の設定 UI までの仮の置き場)
   worker-origin.ts          Worker のオリジン (https://grass.soui.dev) と、草・概観・カード・JSON の URL、Cosense に貼るカードの行。publicId の導き方 (graphIds)
-  profile.ts                プロフィールページにカードの行を貼り続ける (ADR-0025)。足す位置・commit とメタデータの組み立て・読み直し
+  page-insert.ts            Cosense のページにカードの行を貼り続ける (ADR-0025・0029)。貼り先・足す位置・commit とメタデータの組み立て・読み直し
   cosense-socket.ts         Cosense 本体と同じ WebSocket で commit を 1 つ送る。Engine.IO v4 / socket.io v5 の最小限 (ADR-0025)
   menu-icon.ts              ページメニューのボタンのアイコン (data: URI の SVG。Issue #122)
   icon.ts                   プロジェクトの自分のページの image から Gyazo の画像 ID を取り出す (非公開プロジェクトのアイコン。ADR-0028)
@@ -438,6 +438,9 @@ Ed25519 はブラウザ普及率 88% なので単独採用しない。
 
 **`users` はデバイス登録でも作らなかった** (2026-09-14、Issue #61)。登録に要るのは `keys` と `graphs` だけで、
 読むコードも書くコードも無い。`tz` の設定か `last_seen` の記録が要るときに作る。
+
+**`health` は Cosense の見張りと一緒に作った** (2026-11-29、`migrations/0007_health.sql`、ADR-0030、Issue #253)。
+`(day, senders, checked)` だけで、**uid もプロジェクトも持たない。** 書くのは Cron だけで、受け口は触らない (§6 の Cron)。
 `users.last_seen` と `keys.last_seen` は送信のたびの書き込みになるのに §11 の予算に入っていないので、
 そのときに要否を決める。**`users.ver` は作るときに落とす。** 「ETag 兼用」だったが、
 ETag を本文の SHA-256 にした (ADR-0015 決定 2) ので使い道が無い。
@@ -872,6 +875,21 @@ UserScript からは読めない (CSP に受信方向が無い) ので、Worker 
 - **段階 3 以降も残す。** 段階 8 の設定画面の「接続テスト」に使う。Bot Fight Mode のように画像ビーコンを
   静かに壊す要因を、利用者が切り分けられる
 
+### `GET /v1/health.json` — 健康値 (日ごとの送り手の数)
+
+2026-11-29 に足した (ADR-0030、Issue #253)。Cosense の仕様が変わって記録が届かなくなったことに、外から気付くため。
+読むのは GitHub Actions の見張り (`scripts/watch-cosense.ts`、`.github/workflows/cosense-watch.yml`)。
+
+```json
+{ "checked": "2026-11-29T03:17:00.000Z", "days": [{ "day": "2026-11-28", "senders": 1 }] }
+```
+
+- **返すのは日付と人数だけ。** uid・プロジェクト・時刻は出さない。公開してよいことはプライバシーポリシーの「共有される範囲」に書いてある
+- **ここでは daily を数えない。** Cron が数えて置いた `health` の行 (高々 30 行) を読むだけ。未認証で叩ける URL から全走査させると、D1 の rows read を外から食われる
+- `checked` は Cron が最後に数えた時刻。**一度も数えていなければ `null` で `days` は空**
+- `days` の `day` はクライアントのローカル日付 (daily と同じ)。0 人の日も 0 で入る (数えていない日と見分けるため)
+- `Cache-Control: public, max-age=3600` と ETag。D1 に届かなければ 503
+
 ### `GET /v1/g/{publicId}/card.svg`・`/v1/g/{publicId}.svg`・`/v1/g/{publicId}/overview.svg` — 図
 
 **ADR-0026。2026-10-08 に決め、段階 11 で実装した (#220)。** 草・概観・カードを 1 つの描画にまとめた。**3 つの経路は同じ描画で、既定の形だけが違う** (どれも同じクエリを受ける)。
@@ -1026,6 +1044,8 @@ SVG に出る外からの文字列はプロジェクト名とユーザー名だ�
 - 30 日以上送信のない `uid` をログ出力する。**`users.last_seen` が要るので段階 4 以降**
 - **時間帯の区間 (§4) が NULL で、`daybits` が残っている `daily` の行を遡って埋める** (ADR-0024。#209 で実装、`backfillDailySegments`。1 回 500 行まで、#208)。
   1 回あたりの行数に上限を設け、書き込みの予算 (§11) を守る
+- **日ごとの送り手の数を `health` に置く** (2026-11-29、ADR-0030、`src/worker/health.ts` の `recordHealth`)。今日から 14 日を遡って数え直し
+  (遅れて届く記録を拾い直すため)、30 日より古い行を消す。daily の全走査は 1 日 1 回で、書き込みは 15 行ほど。**最後に呼ぶ**ので、前の段が落ちると `checked` が古くなり見張りが気付く
 
 ---
 
@@ -1465,7 +1485,7 @@ URL は `src/shared/links.ts` に置き、Worker のトップと共用する。�
   図は概観と同じく遅延読み込みで Referer を送らず、読めなければ図だけを消す。**期間では読み直さない** (図は直近 26 週で決まっている) が、「今すぐ送る」の後の取り直しはする
 - ~~合算の囲みはコピーだけを出す (合算のカードはプロフィールページに貼らない)~~ **2026-10-07 に改め、合算にも図を出す** (下の「カードが主役の配置」)。
   プロフィールページに貼らないのは変わらない (ADR-0025)
-- コピーするのはただの画像の行 `[<図の URL>]` (ADR-0025 の 2026-10-07 の改訂。下の「プロフィールへの自動挿入」と同じ形。`worker-origin.ts` の `cardLine`)。既存の `copyLine` を使い、
+- コピーするのはただの画像の行 `[<図の URL>]` (ADR-0025 の 2026-10-07 の改訂。下の「ページへの自動挿入」と同じ形。`worker-origin.ts` の `cardLine`)。既存の `copyLine` を使い、
   ボタンの `aria-label` は「{見出し} のカードの Cosense に貼る行をコピー」
 - 畳んだ説明に「カードと自分のページ」の節を足し、自動で貼ること・消しても貼り直すこと・止め方 (import の 1 行を外す) を書いた
 
@@ -1510,45 +1530,60 @@ URL は `src/shared/links.ts` に置き、Worker のトップと共用する。�
   **貼る行のボタンは「貼る行をコピー」と短くする** (行の名前が何に貼るかを言う。長い文言だと半年の図の横の格子から囲みの外へはみ出した)。名乗り (`aria-label`) は「{見出し} の図の Cosense に貼る行をコピー」のまま
 - プロフィールページに貼る行 (ADR-0025) は、クエリなしの `card.svg` のまま変えない (`cardLine`)
 
-### プロフィールへの自動挿入
+### ページへの自動挿入
 
-**ADR-0025。2026-10-07 に決め、段階 10 で実装した (#208。`src/userscript/profile.ts`・`cosense-socket.ts`)。実機での commit の受理は未確認** (research §7)。
-UserScript が、導入したプロジェクトのプロフィールページ (自分のユーザー名のページ) に、そのプロジェクトのカードの図の行を貼り続ける。
-**UserScript がページに書く初めての機能。**
+**ADR-0025。2026-10-07 に決め、段階 10 で実装した (#208。`src/userscript/page-insert.ts`・`cosense-socket.ts`)。実機での commit の受理は 2026-11-28 に確かめた** (research §4)。
+UserScript が、導入したプロジェクトのページにそのプロジェクトのカードの図の行を貼り続ける。
+**UserScript がページに書く唯一の機能。**
+
+**貼り先は 2 か所** (2 つ目は ADR-0029、段階 12、Issue #241)。**仕組みは同じで、違うのは 3 つだけ。**
+
+| | ページ | 位置 | タイトルだけのページ |
+|---|---|---|---|
+| プロフィール | 自分のユーザー名のページ (`/api/pages/:project/:user`) | cosense-grass を読み込むコードブロックの最後の行の直後。無ければ最下部 | 貼らない |
+| プロジェクト全員 | 固定タイトル `cosense-grass` のページ (`/api/pages/:project/cosense-grass`) | 最下部 | **貼る** (図が並ぶためのページなので) |
+
+**どちらも無いページには書き込まない** (ページを作らない)。プロジェクト全員のページは、**そのページがあること自体がプロジェクト側のオプトイン**になる。
+並ぶのは導入してサインインしている人だけで、**各メンバーの UserScript が自分の行を 1 行ずつ足す** (サーバはプロジェクトでメンバーを束ねられない。ADR-0029 の文脈)。
 
 - **動く条件**: 登録済み・Cosense にログイン済み・そのプロジェクトに導入済み (import の 1 行がある。上の「センサー」と同じ判定)
-- **きっかけ**: 読み込み時の送信 (`sender.trigger("load")`) の後と、登録に成功した後
-- **確かめ方**: 同一オリジンの REST でプロフィールページを読み、そのプロジェクトの publicId を含む `…/card.svg` の行があるかを見る。
-  判定は `grass.soui.dev` / `cosense-grass.soui.workers.dev` の図の URL のパターンで、完全一致にしない。あれば何もしない (普段は GET 1 回で終わる)
-- **無ければ貼る。** 位置は cosense-grass を読み込むコードブロックの最後の行の直後。無ければ最下部。**最上部には置かない**。
-  利用者が動かした行は戻さず、消したら次に開いたときに貼り直す
+- **きっかけ**: 読み込み時の送信 (`sender.trigger("load")`) の後と、登録に成功した後。**2 つの貼り先を直列に確かめ、片方の失敗は他方を止めない**
+- **確かめ方**: 同一オリジンの REST でそのページを読み、そのプロジェクトの publicId を含む `…/card.svg` の行があるかを見る。
+  判定は `grass.soui.dev` / `cosense-grass.soui.workers.dev` の図の URL のパターンで、完全一致にしない。あれば何もしない (普段は GET 1 回で終わる)。
+  **publicId は人ごとに違うので、プロジェクト全員のページでは他人の行を自分の行として数えない**
+- **無ければ貼る。** 位置は上の表のとおり。**最上部には置かない** (プロフィールページ)。
+  利用者が動かした行は戻さず、消したら次に開いたときに貼り直す (どちらの貼り先も。ADR-0029 決定 3)
 - 行はただの画像 (ADR-0025 の 2026-10-07 の改訂。最初はリンク付きの画像だった):
 
   ```
   [https://grass.soui.dev/v1/g/<publicId>/card.svg?l=<project>&u=<user>&i=<Gyazo の画像 ID>]
   ```
 
-  **`i=` は、そのとき読んだプロフィールページの `image` が Gyazo のときだけ付く** (ADR-0028。追加の取得は無い)。すでに貼ってある行は書き換えない
+  **`i=` は、プロフィールページの `image` が Gyazo のときだけ付く** (ADR-0028。追加の取得は無い)。すでに貼ってある行は書き換えない。
+  **プロジェクト全員のページでも手がかりは自分のプロフィールページから取る** — そのページの `image` は誰かのカードの図なので使えない (ADR-0029 決定 4)。
+  同じ確かめの中でプロフィールページを既に読んでいるので、増える GET はプロジェクト全員のページの 1 回だけ。読めなければアイコンなしで貼る
 
 - **経路は同一オリジンの WebSocket** (`wss://scrapbox.io/socket.io/`、research §1・§4)。ライブラリを使わず、ネイティブの `WebSocket` の上に
-  Engine.IO v4 / socket.io v5 の最小限を書く (`src/userscript/cosense-socket.ts`)。`0` → `40` → `42<ack>` (socket.io-request の `commit`) → `43<ack>`。
+  Engine.IO v4 / socket.io v5 の最小限を書く (`src/userscript/cosense-socket.ts`)。`0` → `40{"protocolVersion":2}` → `42<ack>` (イベント名 `commit` で commit をそのまま載せる) → `43<ack>`。
   ping (`2`) に pong (`3`) を返し、タイムアウトを付け、終わったら閉じる。`WebSocket` は注入してテストでは偽物にする
 - commit は `_insert` 1 つと、メタデータ (`linesCount` / `charsCount` / `image` / `descriptions`) の差分。`pageId` / 直前の commit / 行の id / `projectId` / `userId` は REST で引く
 - **不変条件: insert だけを送り、update と delete は送らない。コードブロックの中に入れない** (入ると script.js が変わり、SHA1 の承認ゲートで UserScript が止まる。research §2)。テストで守る
-- **二重貼りの防止**: `parentId` が古ければ (`NotFastForwardError`) 読み直して確かめ直す (最大 3 回)。同じブラウザのタブどうしは `navigator.locks` で直列にする
+- **二重貼りの防止**: `parentId` が古ければ (`NotFastForwardError`) 読み直して確かめ直す (最大 3 回)。同じブラウザのタブどうしは `navigator.locks` で直列にする。
+  **ロックの名前と「この読み込みで確かめた」印は貼り先ごとに分ける**
 - **センサーは変えない。** 別の接続からの commit は開いているタブに `by: "remote"` で届き、センサーは `edit` だけを数える (ADR-0006)
 - publicId は `phOf` / `publicIdOf` で導き、`sender.ts` の status と同じ関数を使う (導き方を 2 か所に書かない。`worker-origin.ts` の `graphIds`)
 
 **実装で決めたこと** (2026-10-07)。commit とメタデータの形は `@cosense/std` の `websocket/push.ts`・`diffToChanges.ts`・`id.ts`・`makeChanges.ts`・
 `getPageMetadataFromLines.ts`、行のまとまりは `@progfay/scrapbox-parser` の `block/Pack.ts` を読んで合わせた (出典はコードのコメント)。
 
-- **導入の判定は `index.ts` が持つ。** センサーの `status()` が `counting` のときだけ `profile.ts` を呼ぶ。読み込んだプロジェクトは導入済みで、
+- **導入の判定は `index.ts` が持つ。** センサーの `status()` が `counting` のときだけ `page-insert.ts` を呼ぶ。読み込んだプロジェクトは導入済みで、
   移った先で登録したときは、確かめ終わる (`checking` が終わる) までは呼ばない (次に開いたときに確かめる)
 - **1 回のページ読み込みで、1 つのプロジェクトにつき 1 回だけ確かめる。** 未登録・未ログインで飛ばしたときは数えない (登録の後に確かめる)。失敗しても同じ読み込みでは試し直さない
-- **ページを作らない。** `/api/pages/:project/:user` が 404 か `persistent: false` なら何もしない。読むときはキャッシュを使わない (`cache: "no-store"`)
+- **ページを作らない。** REST が 404 か `persistent: false` なら何もしない。読むときはキャッシュを使わない (`cache: "no-store"`)
 - **判定はオリジンを見ない** (ADR-0025 の改訂)。行のどこかに `/v1/g/<publicId>/card.svg` があれば貼らない。コードブロックの中にあっても「ある」とする
 - **足す位置**: `code:` で始まり、それより深く字下げされた行のどれかが `/api/code/cosense-grass/` を含むブロックの最後の行の次 (`_insert` はその次の行の id、末尾なら `_end`)。
-  無ければ末尾。**ページがタイトルの 1 行だけなら足さない** (末尾がタイトルの直後になる)。行は字下げしないので、どのブロックにも入らない
+  無ければ末尾。**プロフィールページでは、タイトルの 1 行だけなら足さない** (末尾がタイトルの直後になる)。行は字下げしないので、どのブロックにも入らない
+  (末尾がコードブロックのページでも、字下げのない行はブロックの外になる)
 - **行の id** は `createNewLineId` と同じ形 (秒の 16 進 8 桁 + userId の末尾 6 桁 + `0000` + 乱数の 16 進 8 桁)
 - **メタデータの差分**: 行を 1 つ足して変わりうるのは `image` / `descriptions` / `linesCount` / `charsCount` だけ (リンク・アイコン・ファイル・helpfeel・infobox は増えない)。
   `linesCount` と `charsCount` (コードポイントで数える。タイトルも含む) は必ず入れる。
@@ -1794,6 +1829,15 @@ Cron で日次の要約をログに出す。UserScript 側のエラーは送ら�
 research §6、Issue #141)。削除の 30 日前に Google Cloud の連絡先へメールが来る。サインインは端末を足すときだけなので、
 利用が少ない時期は本当に 6 か月空きうる。メールが来たら `/auth/start` を 1 回通せば止まる。
 
+**Cosense の仕様の変化は、GitHub Actions が毎日見張る** (ADR-0030、Issue #253)。`.github/workflows/cosense-watch.yml` が
+`scripts/watch-cosense.ts` を走らせ、結果を Issue 1 本 (ラベル `watch: cosense`) に書く。全部 ok に戻れば閉じる。
+
+- **外形** — ログインせずに叩ける仕様 (CSP の `img-src *`、`/api/users/me`・`/api/pages/v2`・`/api/pages`・`/api/projects` の形、
+  WebSocket の open から未ログインの CONNECT_ERROR まで)。**判定は UserScript 本体の読み取り関数をそのまま使う**
+- **受信の途絶** — `/v1/health.json`。数え終わった直近 3 日の送り手が 0 で、その前の 14 日に届いていれば知らせる。
+  ログインが要る経路 (`window.scrapbox` のイベント、ビーコンの送信) が壊れたときはここにだけ表れる
+- required にしない (外の都合で赤くなる)。取得できずに判定できないときも同じ Issue で知らせる (Issue #238)
+
 ### 配布
 
 **専用の公開プロジェクトを 1 つ作り、リリースのたびにバンドルを手動で貼る** (ADR-0013)。
@@ -1811,7 +1855,13 @@ research §6、Issue #141)。削除の 30 日前に Google Cloud の連絡先へ
 - **同じ commit から作ったバンドルはバイト単位で一致する**ので、中身のハッシュをそのまま比べる。Worker だけ変わった commit では古いとしない
 - **キャッシュを避けるクエリを付けて取る。** `/api/code/...` はエッジに 2 時間キャッシュされ (research §2)、付けないと貼った直後に誤検知する。
   利用者に届くまでの遅れは見張らない
-- 見張るのは `dev` だけ (追従させる相手は main)。リリース版を作るときに、比べる相手 (タグなど) と一緒に増やし方を決める
+- **見張るのは `v1`** (追従させる相手は main)。2026-11-29 に `dev` から変えた (Issue #98)。
+  当初は `dev` だけを見ていたが、**`dev` はプロジェクトから無くなり、`v1` に main のバンドルを貼る運用になった**ので、
+  main と比べて正しいのは `v1` の側になった。`v1` を固定して `v2` を出す運用に戻すと誤報に変わるので、
+  そのときは貼った時点の commit を台帳に持つ形へ移す
+- **判定できないときも同じ Issue で知らせる** (2026-11-29、Issue #238)。配布ページが消えて `script.js` が 404 を返した回は、
+  以前は run が赤くなるだけで 7 日間誰にも届かなかった。取得できなかった理由 (ページが無い / コードブロックが無い / 状態コード) を
+  Issue の題と本文に出す
 - **required の検査にしない。** 外部の都合で赤くなりうるので `ci.yml` と `npm run check` から切り離す
 
 ### 連絡先

@@ -19,7 +19,7 @@
  * サーバのデータの管理 (端末の一覧・共有 URL・全削除) は Worker の `/account` (ADR-0018、Issue #88)。
  *
  * **プロフィールページにカードの図を貼り続ける** (ADR-0025、段階 10、Issue #208)。読み込み時の送信の後と、
- * 端末の登録に成功した後に、そのプロジェクトに導入済みなら `profile.ts` が確かめる。**UserScript がページに書く唯一の機能。**
+ * 端末の登録に成功した後に、そのプロジェクトに導入済みなら `page-insert.ts` が確かめる。**UserScript がページに書く唯一の機能。**
  *
  * 開発用だった**送信の疎通確認** (Issue #31) と**センサーの記録** (Issue #36) のメニューは、v1 を配るのに合わせて消した (Issue #95)。
  * 疎通確認は本物の送信が入って役目を終えている。Worker 側の `/v1/probe.gif` は残っているので、手で叩けば確かめられる。
@@ -34,7 +34,7 @@ import { requestImage } from "./image.ts";
 import { createIndexedDbDeviceStore } from "./keys.ts";
 import { describeMenuState, type MenuState, menuIcon } from "./menu-icon.ts";
 import { SEND_TEXT, SEND_TEXT_FALLBACK } from "./outbox.ts";
-import { createProfileCard, type ProfileCard } from "./profile.ts";
+import { createPageInserter, type PageInserter } from "./page-insert.ts";
 import { createRevoker, REVOKE_TEXT, type Revoker } from "./revoke.ts";
 import { createSender, type Sender } from "./sender.ts";
 import { type Sensor, type SensorCosense, startExclusive, startSensor } from "./sensor.ts";
@@ -82,7 +82,7 @@ export type Dependencies = {
    * プロフィールページにカードの図の行が無ければ貼る (ADR-0025)。**導入済みのプロジェクトでだけ呼ぶ** —
    * 導入の判定はセンサーが持っているので、ここ (`start`) で見てから渡す
    */
-  readonly profileCard: Pick<ProfileCard, "ensure">;
+  readonly pageInserter: Pick<PageInserter, "ensure">;
   /** この端末の登録を取り消す */
   readonly revoker: Revoker;
   /** このブラウザの記録を消す */
@@ -109,11 +109,12 @@ export function start(cosense: Cosense, deps: Dependencies): void {
 
   /**
    * カードの図を確かめる (ADR-0025 決定 4)。**そのプロジェクトに導入済み (import の 1 行がある) のときだけ。**
-   * 判定はセンサーと同じもの (ADR-0007 決定 5)。読み込んだプロジェクトは導入済みで、移った先は確かめ終わるまで呼ばない
+   * 判定はセンサーと同じもの (ADR-0007 決定 5)。読み込んだプロジェクトは導入済みで、移った先は確かめ終わるまで呼ばない。
+   * 貼り先はプロフィールページとプロジェクト全員のページの 2 か所 (ADR-0029)
    */
   const ensureCard = () => {
     if (sensor.status() === "counting") {
-      void deps.profileCard.ensure(cosense.Project.name);
+      void deps.pageInserter.ensure(cosense.Project.name);
     }
   };
 
@@ -282,7 +283,7 @@ if (typeof window !== "undefined" && window.scrapbox) {
   };
   start(cosense, {
     sender,
-    profileCard: createProfileCard({
+    pageInserter: createPageInserter({
       keys,
       userName: () => cosense.User?.name,
       // 読み直し (NotFastForward の後) で古い版を掴まないよう、キャッシュを使わない
@@ -294,7 +295,7 @@ if (typeof window !== "undefined" && window.scrapbox) {
           setTimeout: (handler, ms) => window.setTimeout(handler, ms),
           clearTimeout: (id) => window.clearTimeout(id),
         }),
-      // 同じブラウザのタブどうしで二重に貼らない (ADR-0025 決定 5)。無ければそのまま
+      // 同じブラウザのタブどうしで二重に貼らない (ADR-0025 決定 5。貼り先ごとに名前が違う)。無ければそのまま
       withLock: (name, run) =>
         window.navigator.locks ? window.navigator.locks.request(name, run) : run(),
       now: () => new Date(),

@@ -310,7 +310,7 @@ export function startSensor(cosense: SensorCosense, deps: SensorDependencies): S
 }
 
 /** `/api/users/me` の応答から id を読む。未ログイン (`isGuest`) なら `undefined`。 */
-function idOf(text: string): string | undefined {
+export function idOf(text: string): string | undefined {
   const json = parseJson(text);
   return isObject(json) && typeof json.id === "string" && json.id !== "" ? json.id : undefined;
 }
@@ -319,7 +319,7 @@ function idOf(text: string): string | undefined {
  * `/api/pages/v2/:project/:title` の応答から作成者と作成日を読む (research §4)。
  * **`persistent` は見ない。** まだ保存していないページも `user` は自分、`created` は今になる。
  */
-function originOf(text: string, myId: string): PageOrigin | undefined {
+export function originOf(text: string, myId: string): PageOrigin | undefined {
   const json = parseJson(text);
   if (!isObject(json) || !isObject(json.user) || typeof json.user.id !== "string") {
     return undefined;

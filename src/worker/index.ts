@@ -33,6 +33,7 @@ import { buildScale } from "./graph/scale.ts";
 import { renderStoredGrass } from "./graph-data.ts";
 import { renderGrass } from "./grass-svg.ts";
 import { GUIDE_CACHE_CONTROL, GUIDE_PATH, renderGuide } from "./guide-svg.ts";
+import { HEALTH_PATH, loadHealth, recordHealth } from "./health.ts";
 import { googleKeys } from "./idtoken.ts";
 import { handleIngest } from "./ingest.ts";
 import { type GraphData, loadGraphData } from "./json.ts";
@@ -48,7 +49,7 @@ import { HOME_JA_PATH, HOME_PATH, handleHome, handlePrivacy } from "./site.ts";
  * `/account` (端末の一覧と失効・共有 URL・全削除)、`/` と `/privacy` (人が読むページ)、
  * 図 `/v1/g/{publicId}.svg`・`/v1/g/{publicId}/card.svg`・`/v1/g/{publicId}/overview.svg` (同じ描画で既定の形だけが違う。ADR-0026)、
  * `/v1/g/{publicId}/{dataKey}.json` (日ごとの集計値。ADR-0020)、
- * `/v1/probe.gif` (送信の疎通確認)、`/v1/guide/{name}.svg` (草のダイアログの説明の図。Issue #182)、`/auth/start` と `/auth/callback` (Google サインイン)、`/favicon.svg`。
+ * `/v1/probe.gif` (送信の疎通確認)、`/v1/health.json` (日ごとの送り手の数。ADR-0030)、`/v1/guide/{name}.svg` (草のダイアログの説明の図。Issue #182)、`/auth/start` と `/auth/callback` (Google サインイン)、`/favicon.svg`。
  * グラフは `demo` ならデモを、それ以外は D1 の記録から描く。
  */
 
@@ -69,6 +70,9 @@ const GRASS_ROUTES = [
 const GRAPH_DATA_PATH = /^\/v1\/g\/([^/]+)\/([^/]+)\.json$/;
 
 const CACHE_CONTROL = "public, max-age=900";
+
+/** 健康値は Cron が 1 日 1 回しか変えないので、1 時間置いてよい */
+const HEALTH_CACHE_CONTROL = "public, max-age=3600";
 
 /** ETag は本文の SHA-256 の先頭 32 桁。 */
 const ETAG_LENGTH = 32;
@@ -133,6 +137,16 @@ export default {
     }
     if (url.pathname === PROBE_PATH) {
       return handleProbe(request, url);
+    }
+    if (url.pathname === HEALTH_PATH) {
+      // 健康値 (ADR-0030)。**Cron が数えた行を読むだけ**で、ここでは daily を数えない
+      try {
+        const body = JSON.stringify(await loadHealth(env.DB));
+        return cachedResponse(request, body, JSON_HEADERS, HEALTH_CACHE_CONTROL);
+      } catch {
+        console.log(JSON.stringify({ event: "health", status: 503 }));
+        return unavailable();
+      }
     }
     if (url.pathname === HOME_PATH || url.pathname === HOME_JA_PATH) {
       return handleHome(url.pathname === HOME_PATH ? "en" : "ja");
@@ -223,7 +237,9 @@ export default {
     // 時間帯の区間が無い daily を、残っている daybits から遡って埋める (Issue #208)。
     // **daybits を消した後に呼ぶ。** 消える日の行を読んでも書いても無駄になるため
     const backfilled = await backfillDailySegments(env.DB, BACKFILL_LIMIT);
-    console.log(JSON.stringify({ event: "cron", deleted, expiredTokens, backfilled }));
+    // 日ごとの送り手の数を数え直す (ADR-0030)。**最後に呼ぶ。** 前の段が落ちたら健康値も古くなり、見張りが気付く
+    const health = await recordHealth(env.DB, controller.scheduledTime);
+    console.log(JSON.stringify({ event: "cron", deleted, expiredTokens, backfilled, health }));
   },
 } satisfies ExportedHandler<Env>;
 

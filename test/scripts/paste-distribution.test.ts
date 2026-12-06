@@ -1,20 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { stamp } from "../../scripts/bundle-fingerprint.ts";
+import { parseFingerprint, stamp } from "../../scripts/bundle-fingerprint.ts";
 import {
   alreadyPasted,
+  buildPageName,
+  buildPageProblem,
   chunkByBytes,
+  codeOf,
   explainCosenseFailure,
   isRetryable,
   type Line,
   NEXT_TITLE,
+  newBuildPageBody,
+  newPointerPageBody,
   OLD_TITLE,
   type Op,
   type Page,
   type Progress,
   parseArgs,
+  parsePointer,
   pasteBundle,
   planPaste,
   planSwap,
+  pointerText,
   RETRY_WAITS_MS,
   SCRIPT_TITLE,
   withRetries,
@@ -419,31 +426,160 @@ describe("worktreeProblems (#138)", () => {
   });
 });
 
-describe("parseArgs (#138)", () => {
-  it("ページ名と、省略できるバンドルのパス", () => {
-    expect(parseArgs(["dev"])).toEqual({ page: "dev", bundlePath: undefined, allowStale: false });
-    expect(parseArgs(["v1", "dist/other.js"])).toEqual({
-      page: "v1",
+describe("parseArgs (#138・#255)", () => {
+  it("build は省略できるバンドルのパスを取る", () => {
+    expect(parseArgs(["build"])).toEqual({
+      command: "build",
+      bundlePath: undefined,
+      allowStale: false,
+    });
+    expect(parseArgs(["build", "dist/other.js"])).toEqual({
+      command: "build",
       bundlePath: "dist/other.js",
       allowStale: false,
     });
   });
 
   it("**`--allow-stale` は位置を問わず、検査を外す印になる**", () => {
-    expect(parseArgs(["dev", "--allow-stale"]).allowStale).toBe(true);
-    expect(parseArgs(["--allow-stale", "dev"])).toEqual({
-      page: "dev",
-      bundlePath: undefined,
+    expect(parseArgs(["build", "--allow-stale"]).allowStale).toBe(true);
+    expect(parseArgs(["point", "--allow-stale", "v1"])).toEqual({
+      command: "point",
+      pointer: "v1",
+      target: undefined,
+      create: false,
       allowStale: true,
     });
   });
 
-  it("**知らないフラグは断る** (綴りを間違えて検査を外したつもりになるのを防ぐ)", () => {
-    expect(() => parseArgs(["dev", "--allow-stalee"])).toThrow(/--allow-stalee/);
+  it("point はポインタと、省略できる行き先と --create を取る", () => {
+    expect(parseArgs(["point", "v1", "b-0123456789ab", "--create"])).toEqual({
+      command: "point",
+      pointer: "v1",
+      target: "b-0123456789ab",
+      create: true,
+      allowStale: false,
+    });
   });
 
-  it("ページ名が無いときは page が undefined (main が案内する)", () => {
-    expect(parseArgs([]).page).toBeUndefined();
+  it("**知らないフラグは断る** (綴りを間違えて検査を外したつもりになるのを防ぐ)", () => {
+    expect(() => parseArgs(["build", "--allow-stalee"])).toThrow(/--allow-stalee/);
+    // --create は point だけ
+    expect(() => parseArgs(["build", "--create"])).toThrow(/--create/);
+  });
+
+  it("サブコマンドが無いか知らなければ断る (古い `paste -- <page>` の形も)", () => {
+    expect(() => parseArgs([])).toThrow(/build か point/);
+    expect(() => parseArgs(["v1"])).toThrow(/build か point/);
+  });
+
+  it("**ビルドのページをポインタにしない・行き先はビルドのページだけ**", () => {
+    expect(() => parseArgs(["point"])).toThrow(/point <pointer>/);
+    expect(() => parseArgs(["point", "b-0123456789ab"])).toThrow(/ポインタにはしない/);
+    expect(() => parseArgs(["point", "v1", "v2"])).toThrow(/b-<12 桁>/);
+    expect(() => parseArgs(["point", "v1", "b-0123456789ab", "extra"])).toThrow(/point <pointer>/);
+  });
+});
+
+describe("ビルドのページとポインタ (#255)", () => {
+  const bundle = stamp("// banner\nrun();\n", { commit: "6f1103c", date: "2026-10-08" });
+  const build = parseFingerprint(bundle)?.build ?? "";
+  /** 題 + コード記法 + 任意の後ろの行 */
+  const titled = (title: string, code: readonly string[], trailing: readonly string[] = []) => ({
+    ...page(code, trailing),
+    lines: [{ id: "L0", text: title }, ...page(code, trailing).lines.slice(1)],
+  });
+
+  it("ページ名は b- + 指紋の build", () => {
+    expect(buildPageName(bundle)).toBe(`b-${build}`);
+  });
+
+  it("**指紋が無い・本体と合わないバンドルからはページを作らない**", () => {
+    expect(() => buildPageName("run();\n")).toThrow(/指紋が無い/);
+    expect(() => buildPageName(bundle.replace("run();", "run(1);"))).toThrow(/合わない/);
+  });
+
+  it("ポインタは 1 行の import で、読み戻せる", () => {
+    const text = pointerText("b-0123456789ab");
+    expect(text).toBe('import "/api/code/cosense-grass/b-0123456789ab/script.js";');
+    expect(parsePointer(text)).toBe("b-0123456789ab");
+  });
+
+  it("ポインタでない中身・別のプロジェクトへの import は行き先にしない", () => {
+    expect(parsePointer(bundle)).toBeUndefined();
+    expect(parsePointer('import "/api/code/other/b-0123456789ab/script.js";')).toBeUndefined();
+    expect(parsePointer(`${pointerText("b-0123456789ab")}\nrun();`)).toBeUndefined();
+  });
+
+  it("codeOf はコード記法の中身だけを返す (後ろの行は含めない)", () => {
+    expect(
+      codeOf(
+        page(
+          ["a", "", "b"].map((x) => x),
+          ["説明"],
+        ),
+      ),
+    ).toBe("a\n\nb");
+    expect(codeOf({ id: "P", lines: [{ id: "L0", text: "v1" }] })).toBeUndefined();
+  });
+
+  it("**行き先は名前・指紋・本体が合うビルドのページだけ**", () => {
+    const name = `b-${build}`;
+    const lines = bundle.slice(0, -1).split("\n");
+    expect(buildPageProblem(name, titled(name, lines))).toBeUndefined();
+    // 無い・貼りかけ (仮の 1 行のまま)・別のビルド・手で書き換えた
+    expect(buildPageProblem(name, undefined)).toMatch(/paste:build/);
+    expect(buildPageProblem(name, titled(name, ["// 貼り付け中"]))).toMatch(/合わない/);
+    expect(buildPageProblem("b-000000000000", titled("b-000000000000", lines))).toMatch(/合わない/);
+    expect(
+      buildPageProblem(
+        name,
+        titled(
+          name,
+          lines.map((x) => x.replace("run();", "run(1);")),
+        ),
+      ),
+    ).toMatch(/合わない/);
+    expect(buildPageProblem("v1", titled("v1", lines))).toMatch(/ビルドのページの名前/);
+  });
+
+  it("**新しく作ったビルドのページは、そのまま差し替えられる形** (2 行目が見出し、本体は後ろの説明の手前に入る)", async () => {
+    const name = `b-${build}`;
+    const [title = "", ...rest] = newBuildPageBody(name).split("\n");
+    const created: Page = {
+      id: "PAGE",
+      lines: [title, ...rest].map((text, i) => ({ id: `L${i}`, text })),
+    };
+    const edit = editable(created);
+
+    await pasteBundle(created, bundle, { apply: edit.apply, readPage: edit.readPage, log: silent });
+
+    expect(served(edit.lines())).toBe(bundle.slice(0, -1));
+    expect(buildPageProblem(name, await edit.readPage())).toBeUndefined();
+    // 説明の行はコード記法の外に残る
+    expect(edit.texts().at(-1)).toContain("中身を書き換えない");
+  });
+
+  it("**本体を持つ v1 をポインタに差し替えると、配られるのは import の 1 行だけになる** (初回の移行)", async () => {
+    const edit = editable(titled("v1", OLD));
+
+    await pasteBundle(titled("v1", OLD), `${pointerText("b-0123456789ab")}\n`, {
+      apply: edit.apply,
+      readPage: edit.readPage,
+      log: silent,
+    });
+
+    expect(served(edit.lines())).toBe(pointerText("b-0123456789ab"));
+    expect(codeOf(await edit.readPage())).toBe(pointerText("b-0123456789ab"));
+    // どこで止まっても、配られるのは古い本体かポインタのどちらか丸ごと
+    for (const snapshot of edit.snapshots) {
+      expect([OLD.join("\n"), pointerText("b-0123456789ab")]).toContain(snapshot);
+    }
+  });
+
+  it("新しいポインタのページは 1 回で作り終わる形", () => {
+    const [, title, code] = newPointerPageBody("v2", "b-0123456789ab").split("\n");
+    expect(title).toBe(SCRIPT_TITLE);
+    expect(code).toBe(` ${pointerText("b-0123456789ab")}`);
   });
 });
 

@@ -69,11 +69,11 @@ function setup(projectName = "project-a") {
       },
     },
     graphDialog: { open: (view, handlers) => views.push({ view, handlers }) },
-    profileCard: {
+    pageInserter: {
       ensure: async (name) => {
         ensured.push(name);
         events.push(`ensure:${name}`);
-        return "present";
+        return { profile: "present", roster: "no-page" };
       },
     },
     revoker: {

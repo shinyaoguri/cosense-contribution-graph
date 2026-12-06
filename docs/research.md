@@ -78,6 +78,23 @@ UserScript から scrapbox.io 自身へ WebSocket を開くのは CSP の範囲�
 
 本体がこの接続で何を送っているかは §4 の「同一オリジンの WebSocket で commit を送る経路」。
 
+### 毎日の見張りで確かめている事実 (基準日 2026-11-29、ADR-0030)
+
+**`scripts/watch-cosense.ts` が毎日確かめている** (`.github/workflows/cosense-watch.yml`)。見張りが ❌ を出したら、この節と §4 の該当する記述を実測で直す。
+以下は 2026-11-29 に、**ログインせずに** Node 24 の `fetch` と `WebSocket` で取った。
+
+| 対象 | 結果 |
+|---|---|
+| `https://scrapbox.io/cosense-grass/` の CSP | `img-src * data: blob:`、`connect-src` に `'self'` と `wss://scrapbox.io`。2026-09-11 の記録と同じ |
+| `wss://scrapbox.io/socket.io/?EIO=4&transport=websocket` | 約 0.7 秒で `0{"sid":…,"upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}`。**Origin ヘッダを付けなくても開く** |
+| 続けて `40{"protocolVersion":2}` を送る | **`44{"message":"You are not logged in yet."}`** (CONNECT_ERROR)。ログイン済みなら `40{"sid":…}` (上の表) |
+| `/api/users/me` | 200 `{"isGuest":true}` |
+| `/api/pages/v2/cosense-grass/v1`・`/api/pages/cosense-grass/v1` | どちらも `id`・`user.id`・`created`・`commitId`・`lines` を含む |
+| `/api/projects/cosense-grass` | `id` を含む |
+| 本体のバンドル `/assets/index.js` | 約 1.4MB で、**分割されていて `lines:changed`・`addMenu`・`protocolVersion` の文字列を含まない**。中身の文字列で仕様の変化は追えない。`Last-Modified` は 2026-11-28 17:19:58 GMT で、ほぼ毎日変わるので判定に使わず参考に出すだけ |
+
+**ログインが要る仕様 (`window.scrapbox` のイベント、commit の ack) はこの見張りでは見えない。** それが壊れたときは、Worker の `/v1/health.json` (日ごとの送り手の数) が 0 になることで気付く。
+
 ### 画像リクエストの仕様上の制約
 
 - 画像は `keepalive` を持てない。ページ破棄時に
@@ -211,6 +228,21 @@ code:script.js
 自分のページの `code:script.js` は、ページ内のすべての `code:script.js` を上から連結した 1 つのファイルとして
 配信される。既存の UserScript と並べて置いても、配布側は import の 1 行を足すだけでよい。
 
+### ポインタのページからの入れ子の import (2026-11-29 実測)
+
+**1 行の import だけを持つページを import すると、その先のページまで取得して評価する** (ADR-0005 の 2026-11-29 の改訂 (2)、#255)。
+`/cosense-grass/try-pointer` に `import "/api/code/cosense-grass/b-2592cb83ad55/script.js";` の 1 行だけを置き、
+Claude Code の built-in ブラウザ (Chromium) で `https://scrapbox.io/cosense-grass/` を開いて、
+コンソールから `await import("/api/code/cosense-grass/try-pointer/script.js?nocache=…")` を呼んだ。
+
+- 例外は出ず、`performance.getEntriesByType("resource")` に `try-pointer/script.js` と `b-2592cb83ad55/script.js` の 2 件が並んだ
+- 行き先の `b-…` はクエリなしの素の URL で取得される (ポインタに書いた URL のまま)。**貼り終わる前の `b-…` を指すポインタを作らない** (下の #244 と同じ理由)
+- 確かめたのは動的 import。Cosense が注入する `<script type="module" crossorigin="use-credentials">` からの静的 import は、
+  同じオリジンなので credentials mode の違いは効かないと見ているが、自分のページの import を `try-pointer` に変えて確かめたのはまだ
+
+同じ日に、`npm run paste:build` で 3,723 行のバンドルを新しいページ `b-2592cb83ad55` に貼った (挿入 6 回・切り替え・削除 1 回で 34 秒)。
+**新しいページなので 503 は 1 回も出なかった** (同じページの貼り替えでは新旧 2 本ぶんの区間に 503 が続いた。下の research §4、#180)。
+
 ### 配布ページの `script.js` はエッジで 2 時間キャッシュされる (2026-09-14 実測)
 
 **`https://scrapbox.io/api/code/<project>/<page>/script.js` は Cloudflare のエッジにキャッシュされる。** 元のサーバの応答に
@@ -239,6 +271,24 @@ code:script.js
 
 - **ログインしていない経路で配布ページを見ると、最長 2 時間古い中身を見る。** CI で配布ページの古さを見張るとき (#47) は、クエリを付けて元のサーバの値を取る
 - 利用者のブラウザにも遅れが出うるかは、上の理由が分かるまで断定しない。貼り替えた直後に確かめるときは、ページを開き直して自動送信やメニューの動きで版を見分ける
+
+#### 新しい配布ページは、貼る前に素の配信 URL を叩くと 2 時間使えなくなる (2026-11-28 実測、#241)
+
+**空のページを作った直後に `curl https://scrapbox.io/api/code/cosense-grass/<page>/script.js` (クエリなし) で疎通を見ると、
+その時点の中身がエッジに 2 時間キャッシュされる。** その後にバンドルを貼っても、**素の URL は古い中身を返し続ける。**
+
+- `dev-next` を作るときに、`code:script.js` と仮の 1 行だけのページで配信 URL をクエリなしで 1 回叩いた (200 を確かめるため)
+- 直後に `npm run paste -- dev-next` でバンドルを貼り、`check-distribution.sh` は一致と判定した
+  (**この判定は `?nocache=` を付けるので元のサーバの値を見ていて、エッジのキャッシュを見ていない**)
+- 22 分後、クエリなしの取得は `cf-cache-status: HIT` / `age: 1348` で**仮の 1 行だけ**を返した。クエリ付きはバンドルを返した
+- **import した側では何も起きない。** 中身がコメント 1 行のモジュールが評価されるだけなので、エラーも出ず、
+  センサーもページへの挿入も動かない (ページの commit が 1 つも増えないことで見分けられる)
+
+**作法。**
+
+- **新しい配布ページの配信 URL は、バンドルを貼り終えるまでクエリなしで叩かない。** 疎通を見るなら `?nocache=$(date +%s)` を付ける
+  (`check-distribution.sh` は最初からそうしている)
+- 叩いてしまったら、**別の名前のページに貼り直す**のが早い (2 時間待つか、import に `?v=…` を付けて元のサーバから取らせてもよい)
 
 ### SHA1 承認ゲート
 
@@ -850,7 +900,7 @@ UserScript から**開いていないページ**へ書く経路を探した。§
 **本体の接続。**
 
 - `io(location.origin, { reconnectionDelay: 5000, transports: ["websocket"] })`。**トークンは付けない** (認証は Cookie だけ。CSRF トークンも送っていない)。Engine.IO は v4 (`EIO=4`)
-- ページの保存は socket.io-request の `request("commit", commit)` で、タイムアウトは 90 秒
+- ページの保存は `commit` イベントの ack で、タイムアウトは 90 秒 (**2026-10-07 当時は socket.io-request の包み。下の 2026-11-28 の改訂**)
 - commit の形は `{kind: "page", parentId, changes, cursor: null, pageId, userId, projectId, freeze: true}`。
   `parentId` は直前の commit の id で、`pageId` / `userId` / `projectId` と行の id は REST で引ける
 - **ページのメタデータ (`links` / `image` / `descriptions` / `linesCount` / `charsCount`) はクライアントが計算して `changes` に入れる** (本体の `Sync.setMetadata`)。
@@ -874,6 +924,55 @@ UserScript から**開いていないページ**へ書く経路を探した。§
 
 **2026-10-07、#213 の版を配布ページ `dev` に貼り、作者が自分のプロジェクトで確かめた。** `room:join` を送らずに送った commit が受理され、
 プロフィールページにカードの図の行が貼られた。開き直しても二重に貼らず、消すと次に開いたときに貼り直し、センサーは書いた分に数えなかった。
+
+**2026-11-28 の改訂 — 包みが外れ、socket.io 本来の ack になった** (#241)。
+
+**送り方が変わった。** 2026-10-07 に合わせた形で送ると、**サーバは ack を返さずに接続を切る。**
+
+| | CONNECT | commit |
+|---|---|---|
+| 2026-10-07 | `40` | `42<ack>["socket.io-request",{"method":"commit","data":<commit>}]` |
+| 2026-11-28 | `40{"protocolVersion":2}` | `42<ack>["commit",<commit>]` |
+
+- **症状は「切られる」。** 名前空間への参加 (`40` の応答) までは成功し、commit を送った後に閉じる。
+  当方の実装では `{kind: "failed", reason: "closed"}` になり、ログは `…に貼れませんでした (closed)` だけが出る。
+  **エラーの名前は返らない**ので、サーバがペイロードを断ったのかどうかはログから区別できない
+- `@cosense/std` は 2026-11-01 の `fix(websocket): migrate commit/room:join to native socket.io acks` (b34632bc) で同じ形に移していて、
+  コードのコメントに `Cosense now uses socket.io's native acknowledgement mechanism instead of the "socket.io-request" wrapper protocol` と書いてある
+- **本体のバンドルを 2026-11-28 に読み直して確かめたこと** (`https://scrapbox.io/assets/index.js` → import している chunk。chunk の名前は配信のたびに変わる)
+  - 包みの実体は `requestOverSocket`。`await socket.timeout(n).emitWithAck(event, data)` で、`"error" in res` ならエラー、そうでなければ `res.data`。
+    **イベント名はメソッド名そのもの** (`commit` / `room:join`)。`socket.io-request` という文字列はバンドルに 1 つも無い
+  - 接続は `io(location.origin, {reconnectionDelay: 5000, transports: ["websocket"], auth: {protocolVersion: 2}})`。
+    **`auth` が CONNECT のペイロードになる**ので、素のフレームは `40{"protocolVersion":2}`
+  - commit の検証は `kind:"page"` / `parentId` / `changes` (配列) / `pageId` / `userId` / `projectId` の 6 つで、
+    `freeze: true` は送る直前に足される。**形は 2026-10-07 と同じ**。id の形は `/^[a-f\d]{24,32}$/`
+  - `_insert` は `"_end"` か行の id で、`lines: {id, text}`。**改行を含むテキストは弾かれる。形は同じ**
+  - メタデータは変わったものだけを `links` → `projectLinks` → `icons` → `image` → `descriptions` → `files` → `helpfeels` →
+    `infoboxDefinition` → `linesCount` → `charsCount` の順で足す。**順序も同じ**
+  - **アプリケーションレベルの拒否は ack でエラーを返す** (`DuplicateTitleError` / `NotFastForwardError` / `ReloginRequiredError` を名前で分岐している)。
+    つまり**切断はプロトコル段の食い違い**を意味する
+  - **本体は `commit` の前に `room:join` を ack つきで送っている** (`{pageId, projectId, projectUpdatesStream}`、timeout 5 秒)。
+    ただし `@cosense/std` の `push.ts` は今も送らず、2026-10-07 には送らずに受理された。**サーバが必須としているかは読めなかった**ので、まだ送らない
+- **変わっていないもの**: 接続先と `EIO=4` とパス、Cookie だけの認証 (`auth` に入るのは `protocolVersion` だけでトークンは無い)、
+  ack の中身 (`{data:{commitId}}` / `{error:{name}}`)、`room:join` を送らないこと、commit の形と `changes` の形、ping/pong
+- **未認証のハンドシェイクの実測** (2026-11-28): `0{"sid":…,"upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}` →
+  `40` を送ると `44{"message":"You are not logged in yet."}` (CONNECT_ERROR)。パスと EIO は変わっていない
+
+**教訓。** 本体のプロトコルは公開の API ではないので (ADR-0025 の帰結)、**貼れなくなったときに原因が分かるログが要る。**
+今の `closed` だけでは「プロトコルが変わった」と「ペイロードが悪い」を分けられなかった。
+
+**直した形で受理を確かめた** (2026-11-28、Chrome、作者のプロジェクト `shinyaoguri`、配布ページ `dev-next4` の `build 2592cb83ad55`)。
+
+- **`40{"protocolVersion":2}` → `42<ack>["commit",<commit>]` で ack が返り、2 つのページに行が貼られた。**
+  `room:join` は**送っていない**ので、**サーバは `commit` の前の join を必須としていない**
+- プロフィールページ (`_insert` が行の id、281 行) と、プロジェクト全員のページ (`_insert` が `"_end"`、タイトル + 空行の 2 行) の**両方**。
+  **`_end` と `descriptions` の差分も受理された** (どちらもこれが初めての実機)
+- **どちらの行にも同じ `i=` (Gyazo の画像 ID) が付いた。** 全員のページには画像が無いので、手がかりが自分のプロフィールページから来ていることが確かめられた (ADR-0029 決定 4)
+- **全員のページの commit はちょうど 1 つ。** 二重には貼られなかった
+- **消した行は貼り直された。** 切り分けのためにプロフィールページの行を消してあったので、同じ読み込みで貼り直された (ADR-0025 決定 4)
+
+**まだ確かめていない**: 2 回目の読み込みで何もしないこと、`cosense-grass` のページが無いプロジェクトに書き込まないこと、
+ほかのメンバーの行があるページに自分の行を貼ること、センサーが「書いた分」に数えないこと。
 
 **未確認。** サーバがメタデータを計算し直すか、`disableRealtimeCollaboration` のプロジェクト、Chrome 以外 (§7)。
 
