@@ -20,6 +20,10 @@
 //   差し戻しなど、意図して古い版を貼るときだけ `--allow-stale` で外す
 // - **`cosense` CLI が使えるか。** 無ければ入れ方と PAT の設定を案内して終わる
 //
+// **ほかの worktree に残った途中の記録も見る** (#214)。記録は `dist/` にあり worktree ごとにしか見えないので、
+// これから貼るページの記録が別の worktree にあれば止め (そこで再開する)、別のページの記録なら知らせて続ける。
+// `--allow-stale` でも見る
+//
 // **CI では走らせない。** 認証は手元の `cosense` CLI が持つ Personal Access Token で、
 // PAT はスコープを持たない (そのユーザーが見られる範囲すべて)。GitHub の Secrets には置かない。
 //
@@ -47,7 +51,8 @@
 // **どこで止まっても、配られる `script.js` は旧か新のどちらか丸ごと**になる。
 import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { buildId, parseFingerprint } from "./bundle-fingerprint.ts";
 
@@ -455,6 +460,54 @@ export function worktreeProblems(state: WorktreeState): string[] {
   return problems;
 }
 
+/** `git worktree list --porcelain` から worktree のパスを取り出す (`prunable` の行も含めて全部) */
+export function worktreePaths(porcelain: string): string[] {
+  return porcelain
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length));
+}
+
+/** ほかの worktree の `dist/` に残っている途中の記録 (#214) */
+export type StrayState = {
+  readonly worktree: string;
+  readonly path: string;
+  readonly page: string;
+  readonly modified: Date;
+};
+
+/**
+ * ほかの worktree に残った途中の記録を、止めるものと知らせるものに分ける (#214)。
+ *
+ * 途中の記録は `dist/` にあるので worktree ごとにしか見えず、別の worktree から貼ると気付かない
+ * (2026-09-29 の残骸に 8 日気付かなかった)。
+ * - **これから貼るページと同じ**なら止める。そのページには中途半端な行が残っていて、記録の無いこちらでは続きから再開できない
+ * - **別のページ**なら知らせるだけ。止めると、古い `b-<build>` の残骸 1 つで以後の配布が全部止まる
+ */
+export function strayStates(
+  found: readonly StrayState[],
+  page: string,
+): { blocking: string[]; notices: string[] } {
+  const blocking: string[] = [];
+  const notices: string[] = [];
+  for (const state of found) {
+    const where = `${state.path} (${state.modified.toISOString()})`;
+    if (state.page === page) {
+      blocking.push(
+        `${page} は別の worktree で貼りかけのまま止まっている: ${where}。` +
+          `ページに中途半端な行が残っているので、その worktree (${state.worktree}) で同じコマンドを打って続きから再開する。` +
+          "再開しないなら、Cosense でページを確かめて残骸を消してから、その記録を消す",
+      );
+    } else {
+      notices.push(
+        `注意: 別の worktree に ${state.page} の途中の記録が残っている: ${where}。` +
+          `${state.page} に中途半端な行が残っているかもしれない (再開はその worktree (${state.worktree}) で同じコマンドを打つ)`,
+      );
+    }
+  }
+  return { blocking, notices };
+}
+
 export type Args =
   | {
       readonly command: "build";
@@ -700,6 +753,43 @@ async function readState(path: string): Promise<State | undefined> {
   }
 }
 
+const STATE_FILE = /^paste-(.+)\.state\.json$/;
+
+/** 自分以外の worktree の `dist/paste-*.state.json` を集める (#214)。消えた worktree は飛ばす */
+async function findStrayStates(): Promise<StrayState[]> {
+  const self = await realpath(await git("rev-parse", "--show-toplevel"));
+  const found: StrayState[] = [];
+  for (const worktree of worktreePaths(await git("worktree", "list", "--porcelain"))) {
+    const resolved = await realpath(worktree).catch(() => undefined);
+    if (resolved === undefined || resolved === self) {
+      continue;
+    }
+    const files = await readdir(join(resolved, "dist")).catch(() => [] as string[]);
+    for (const file of files) {
+      const matched = STATE_FILE.exec(file);
+      if (matched === null) {
+        continue;
+      }
+      const path = join(resolved, "dist", file);
+      const state = await readState(path);
+      const modified = (await stat(path)).mtime;
+      found.push({ worktree: resolved, path, page: state?.page ?? matched[1] ?? file, modified });
+    }
+  }
+  return found;
+}
+
+/** `page` を貼る前に、ほかの worktree の途中の記録を見る。同じページなら止め、別のページなら知らせる (#214) */
+async function checkStrayStates(page: string, log: (message: string) => void): Promise<void> {
+  const { blocking, notices } = strayStates(await findStrayStates(), page);
+  for (const notice of notices) {
+    log(notice);
+  }
+  if (blocking.length > 0) {
+    throw new PreflightError(blocking.join("\n"));
+  }
+}
+
 type FetchedPage = Page & { persistent?: boolean };
 
 const readPage = async (name: string): Promise<FetchedPage> =>
@@ -800,6 +890,7 @@ async function replaceCode(
 async function pasteBuild(bundlePath: string, log: (message: string) => void): Promise<void> {
   const bundleText = await readFile(bundlePath, "utf8");
   const name = buildPageName(bundleText);
+  await checkStrayStates(name, log);
   const resuming = (await readState(`dist/paste-${name}.state.json`))?.page === name;
 
   let fetched = await readPage(name);
@@ -841,6 +932,7 @@ async function point(
   log: (message: string) => void,
 ): Promise<void> {
   const target = args.target ?? buildPageName(await readFile(bundlePath, "utf8"));
+  await checkStrayStates(args.pointer, log);
   // **向ける前に行き先を確かめる。** 貼りかけ・手で書き換えたページに全利用者を向けない
   const targetPage = await readPage(target);
   const problem = buildPageProblem(
@@ -913,8 +1005,9 @@ if (process.argv[1]?.endsWith("paste-distribution.ts")) {
     // 事前検査で止まったときは何も書き込んでいないので、再開の案内は出さない (#137)
     if (!(error instanceof PreflightError)) {
       console.error(
-        "途中で止まったときは、同じコマンドをもう一度走らせると続きから再開する " +
-          "(dist/paste-<page>.state.json に進み具合が残っている)",
+        "途中で止まったときは、**この worktree で**同じコマンドをもう一度走らせると続きから再開する " +
+          `(${join(process.cwd(), "dist")}/paste-<page>.state.json に進み具合が残っている。` +
+          "ほかの worktree からは続きを再開できず、ページに中途半端な行が残る)",
       );
     }
     process.exitCode = 1;
