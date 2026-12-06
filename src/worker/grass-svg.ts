@@ -106,23 +106,29 @@ function toSvg(layout: GrassLayout): string {
     `<rect x="${n(help.cx - 0.6)}" y="${n(help.cy - 0.9)}" width="1.2" height="3.7" rx="0.6" fill="${help.stroke}"/>` +
     "</a></g>";
 
-  // 右上の期間の切り替え (ADR-0031)。**`<img>` の間は押せず、画像そのものを開いたときに効く** (ヘルプと同じ)。
-  // 今の期間はリンクにしない
-  const sw = layout.spanSwitch;
-  const switchItem = (item: NonNullable<typeof sw>["items"][number]) => {
-    const text = `<text x="${item.x}" y="${sw?.y}" text-anchor="end" fill="${item.fill}"${item.href === undefined ? ' font-weight="500"' : ""}>${escapeXml(item.text)}</text>`;
+  // 右上の切り替え (ADR-0031)。**`<img>` の間は押せず、画像そのものを開いたときに効く** (ヘルプと同じ)。
+  // 今の形はリンクにしない。マスの組と期間の組を 1 つの g に描く
+  type Switch = NonNullable<typeof layout.switches>[number];
+  const switchItem = (sw: Switch, item: Switch["items"][number]) => {
+    const text = `<text x="${item.x}" y="${sw.y}" text-anchor="end" fill="${item.fill}">${escapeXml(item.text)}</text>`;
     return item.href === undefined || item.hit === undefined
       ? text
       : `<a href="${escapeXml(item.href)}"><title>${escapeXml(item.title ?? "")}</title>` +
           `<rect x="${item.hit.x}" y="${item.hit.y}" width="${item.hit.width}" height="${item.hit.height}" fill-opacity="0"/>${text}</a>`;
   };
-  const spanSwitch =
-    sw === undefined
+  const switchGroup = (sw: Switch) =>
+    (sw.items[0] === undefined ? "" : switchItem(sw, sw.items[0])) +
+    `<text x="${sw.separator.x}" y="${sw.y}" text-anchor="middle" fill="${sw.separator.fill}">${sw.separator.text}</text>` +
+    sw.items
+      .slice(1)
+      .map((item) => switchItem(sw, item))
+      .join("");
+  const switches = layout.switches;
+  const switchSvg =
+    switches === undefined || switches[0] === undefined
       ? ""
-      : `<g data-part="span" font-family="${layout.fontFamily}" font-size="${sw.size}">` +
-        (sw.items[0] === undefined ? "" : switchItem(sw.items[0])) +
-        `<text x="${sw.separator.x}" y="${sw.y}" text-anchor="middle" fill="${sw.separator.fill}">${sw.separator.text}</text>` +
-        sw.items.slice(1).map(switchItem).join("") +
+      : `<g data-part="switch" font-family="${layout.fontFamily}" font-size="${switches[0].size}">` +
+        switches.map(switchGroup).join("") +
         "</g>";
 
   // width / height / viewBox の 3 つを必ず出す。欠けると Cosense でサイズが崩れる (design §8)
@@ -137,7 +143,7 @@ function toSvg(layout: GrassLayout): string {
       ? ""
       : `<g data-part="name" font-family="${layout.fontFamily}">${nameRow}</g>`) +
     helpIcon +
-    spanSwitch +
+    switchSvg +
     "</svg>"
   );
 }

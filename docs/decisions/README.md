@@ -40,4 +40,4 @@
 | [ADR-0028](0028-private-project-icon.md) | 非公開プロジェクトのアイコンは、UserScript が渡す Gyazo の画像 ID で取る | 2026-10-08 |
 | [ADR-0029](0029-project-roster-page.md) | プロジェクト全員のカードは、そのプロジェクトの `cosense-grass` ページに各自の UserScript が 1 行ずつ貼って集める | 2026-11-28 |
 | [ADR-0030](0030-cosense-watch.md) | Cosense の仕様の変化は、受信の途絶 (`/v1/health.json`) と外形の見張りを毎日 GitHub Actions で回して気付く | 2026-11-29 |
-| [ADR-0031](0031-in-image-controls.md) | 図の右上に、期間の切り替え (`半年 \| 1年`) を置く。リンクは同じ経路に検証済みのクエリだけを載せ直す | 2026-12-06 |
+| [ADR-0031](0031-in-image-controls.md) | 図の右上に、期間 (`半年 \| 1年`) とマス (`朝昼夜 \| 1日`) の切り替えをさりげなく置く。リンクは同じ経路に検証済みのクエリだけを載せ直す | 2026-12-06 |

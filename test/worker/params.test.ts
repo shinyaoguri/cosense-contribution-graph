@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CARD_FORM, GRAPH_FORM } from "../../src/shared/grass.ts";
-import { parseGrassParams, parseIcon, spanLinks } from "../../src/worker/params.ts";
+import { formLinks, parseGrassParams, parseIcon } from "../../src/worker/params.ts";
 
 const parse = (query: string, defaults = CARD_FORM) =>
   parseGrassParams(new URLSearchParams(query), defaults);
@@ -76,9 +76,11 @@ describe("parseIcon (ADR-0028)", () => {
   });
 });
 
-describe("spanLinks (ADR-0031)", () => {
+describe("formLinks (ADR-0031)", () => {
+  const all = (query: string, defaults = CARD_FORM, path = "/v1/g/abc/card.svg") =>
+    formLinks(path, new URLSearchParams(query), defaults);
   const links = (query: string, defaults = CARD_FORM, path = "/v1/g/abc/card.svg") =>
-    spanLinks(path, new URLSearchParams(query), defaults);
+    all(query, defaults, path).span;
 
   it("同じ経路に span と今の cell を明示する (経路ごとに既定が違う)", () => {
     expect(links("")).toEqual({
@@ -106,6 +108,23 @@ describe("spanLinks (ADR-0031)", () => {
     expect(links("year=2025&cell=day")).toEqual({
       half: "/v1/g/abc/card.svg?span=half&cell=day",
       year: "/v1/g/abc/card.svg?span=year&cell=day&year=2025",
+    });
+  });
+
+  it("**マスの組は今の span を明示し、cell だけを替える** (#259)", () => {
+    expect(all("").cell).toEqual({
+      slot: "/v1/g/abc/card.svg?span=half&cell=slot",
+      day: "/v1/g/abc/card.svg?span=half&cell=day",
+    });
+    expect(all("", GRAPH_FORM, "/v1/g/abc.svg").cell.slot).toBe(
+      "/v1/g/abc.svg?span=year&cell=slot",
+    );
+  });
+
+  it("**マスの組は year を保つ** (期間を変えないので、年の振り返りのまま)", () => {
+    expect(all("year=2025&theme=dark&evil=1").cell).toEqual({
+      slot: "/v1/g/abc/card.svg?span=year&cell=slot&year=2025&theme=dark",
+      day: "/v1/g/abc/card.svg?span=year&cell=day&year=2025&theme=dark",
     });
   });
 });

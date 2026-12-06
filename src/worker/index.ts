@@ -38,7 +38,7 @@ import { googleKeys } from "./idtoken.ts";
 import { handleIngest } from "./ingest.ts";
 import { type GraphData, loadGraphData } from "./json.ts";
 import { d1KeyResolver } from "./keys.ts";
-import { parseGrassParams, parseIcon, parseLabel, parseUser, spanLinks } from "./params.ts";
+import { formLinks, parseGrassParams, parseIcon, parseLabel, parseUser } from "./params.ts";
 import { handleProbe } from "./probe.ts";
 import { HOME_JA_PATH, HOME_PATH, handleHome, handlePrivacy } from "./site.ts";
 
@@ -210,7 +210,7 @@ export default {
             label: parseLabel(url.searchParams),
             user: parseUser(url.searchParams),
             gyazo: parseIcon(url.searchParams),
-            spanLinks: spanLinks(linkPathOf(url.pathname), url.searchParams, route.form),
+            formLinks: formLinks(linkPathOf(url.pathname), url.searchParams, route.form),
           },
           Date.now(),
           (project, user, gyazo) =>
@@ -301,7 +301,7 @@ function renderDemoGrass(search: URLSearchParams, defaults: GrassForm, pathname:
     label: parseLabel(search) ?? DEMO_CARD_LABEL,
     user: parseUser(search) ?? DEMO_CARD_USER,
     icon: DEMO_ICON,
-    spanLinks: spanLinks(pathname, search, defaults),
+    formLinks: formLinks(pathname, search, defaults),
   });
 }
 
