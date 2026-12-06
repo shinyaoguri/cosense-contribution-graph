@@ -201,31 +201,44 @@ export type GrassLayout = {
    * 期間の組 (半年・1年) の**アイコン**。切り替えのリンク先が渡されたときだけ (JSON は `dataHref` もあるときだけ)
    */
   readonly controls?: readonly GrassControl[];
+  /** 切り替えの組ごとの枠 (マスの組・期間の組の順)。`controls` があるときだけ (ADR-0031 の改訂 (4)) */
+  readonly controlFrames?: readonly GrassFrame[];
 };
 
-/** アイコンの形。`slot` は 3 段のマス、`day` は 1 マス、`half` は半分の円、`year` は満ちた円、`json` は波かっこ */
+/**
+ * アイコンの形。`slot` は 3 段のマス、`day` は 1 マス、`half` は 3 列の短い草、`year` は 6 列の長い草、
+ * `json` は波かっこ
+ */
 export type ControlIcon = "slot" | "day" | "half" | "year" | "json";
+
+type GrassRect = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+/** 切り替えの組を囲む枠 (線だけ)。線の太さ 1px が外寸の内側に収まるよう、半 px 内側の四角 */
+type GrassFrame = GrassRect & { readonly stroke: string };
 
 /** 右下のアイコン 1 つ。**今の形は `href` が無い (押せない)** */
 type GrassControl = {
   /** `cell` (マス)・`span` (期間)・`data` (日ごとの数値) */
   readonly key: "cell" | "span" | "data";
   readonly icon: ControlIcon;
-  /** アイコンの箱の左上と一辺 */
+  /** アイコンの箱の左上と幅・高さ */
   readonly x: number;
   readonly y: number;
-  readonly size: number;
+  readonly width: number;
+  readonly height: number;
   readonly color: string;
+  /** 区画の下地。今の形 (`href` が無い) にだけ敷く */
+  readonly background?: GrassRect & { readonly fill: string };
   /** `<title>`。今の形にも付ける (何の表示かを示す) */
   readonly title: string;
   readonly href?: string;
   /** 押せる範囲 (透明な四角)。`href` があるときだけ */
-  readonly hit?: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-  };
+  readonly hit?: GrassRect;
 };
 
 /** 線だけの丸に、点と棒の `i`。`hit` は押せる範囲 (透明な四角) の一辺 */
@@ -444,19 +457,29 @@ const HELP_HIT = 18;
 const ASCII_EM = 0.58;
 const WIDE_EM = 1.05;
 
-// 右下のアイコン (ADR-0031 の 2026-12-06 の改訂 (3)、ADR-0032)。名前の行の真ん中にそろえる
-/** アイコンの箱の一辺 */
-const CONTROL_SIZE = 10;
-/** 押せる範囲を箱の左右へ広げる幅。組の中のアイコンは押せる範囲が接する間隔で並べる */
-const CONTROL_HIT_PAD = 2;
-/** 組の中のアイコンの間 */
-const CONTROL_GAP = CONTROL_HIT_PAD * 2;
+// 右下のアイコン (ADR-0031 の 2026-12-06 の改訂 (3)・(4)、ADR-0032)。名前の行の真ん中にそろえる
+/** アイコンの箱の高さ */
+const CONTROL_HEIGHT = 10;
+/** アイコンの箱の幅。1年 (6 列の草) だけ横に長い */
+const CONTROL_WIDTH: Record<ControlIcon, number> = {
+  json: 10,
+  slot: 10,
+  day: 10,
+  half: 10,
+  year: 18,
+};
+/** 区画 (箱の左右に広げた範囲)。組の中の区画は接して並び、枠は区画をまとめて囲む */
+const CONTROL_PAD = 3;
+/** 区画と枠の高さ */
+const CONTROL_FRAME_HEIGHT = 15;
+/** 下地を区画の端から内側へ寄せる幅 (枠の線と下地の間を空ける) */
+const CONTROL_BACKGROUND_INSET = 1.5;
 /** 組と組の間 (JSON とマスの組の間も同じ) */
-const CONTROL_GROUP_GAP = 9;
-/** 期間の組の右の押せる範囲と、ヘルプの押せる範囲の間 */
+const CONTROL_GROUP_GAP = 6;
+/** 期間の組の右端と、ヘルプの押せる範囲の間 */
 const CONTROL_HELP_GAP = 2;
-/** 名前の行の右端 (`…` で切る位置) と、一番左のアイコンの間 */
-const NAME_CONTROL_GAP = 14;
+/** 名前の行の右端 (`…` で切る位置) と、一番左の区画の間 */
+const NAME_CONTROL_GAP = 10;
 
 // ---- 色 ----
 
@@ -476,6 +499,12 @@ const STRONG: Record<Theme, string> = { light: "#24292f", dark: "#e6edf3" };
 const MID: Record<Theme, string> = { light: "#8c959f", dark: "#7d8590" };
 const FAINT: Record<Theme, string> = { light: "#afb8c1", dark: "#545d68" };
 const FAINTEST: Record<Theme, string> = { light: "#c8cfd6", dark: "#424a53" };
+
+/** 右下の切り替え (ADR-0031 の改訂 (4))。今の形は下地を敷いて少し濃く、押せるものは淡く、組は細い枠で囲む */
+const CONTROL_CURRENT: Record<Theme, string> = { light: "#6e7781", dark: "#9ea7b3" };
+const CONTROL_OTHER = FAINT;
+const CONTROL_BACKGROUND: Record<Theme, string> = { light: "#eaeef2", dark: "#262c34" };
+const CONTROL_FRAME: Record<Theme, string> = { light: "#d8dee4", dark: "#30363d" };
 
 /** 「計」の列の灰色 (rgb)。濃さは不透明度で表す */
 const SUM_RGB: Record<Theme, string> = { light: "87,96,106", dark: "145,152,161" };
@@ -1019,8 +1048,9 @@ function layoutHelp(input: GrassInput, g: Geometry, strings: Strings): GrassHelp
 }
 
 /**
- * 右下のアイコン 1 つ (ADR-0031 の 2026-12-06 の改訂 (3))。**さりげなく描く** (#259): 今の形は中くらいの灰色で押せず、
- * 押せるものはごく淡い灰色のリンク。押せる範囲は箱の左右に少し広げ、高さはヘルプと同じ
+ * 右下のアイコン 1 つ (ADR-0031 の改訂 (3)・(4))。`left` は区画の左端。**さりげなく描く** (#259): 今の形は下地を敷いて
+ * 少し濃く押せず、押せるものは淡いリンク。押せる範囲は区画の幅で、高さはヘルプと同じ。
+ * JSON は今の形が無く、いつも押せる
  */
 function layoutControl(
   key: GrassControl["key"],
@@ -1031,52 +1061,86 @@ function layoutControl(
   href: string | undefined,
   theme: Theme,
 ): GrassControl {
+  const width = CONTROL_WIDTH[icon];
+  const segment = width + CONTROL_PAD * 2;
   const box = {
     key,
     icon,
-    x: round(left),
-    y: round(g.nameMiddle - CONTROL_SIZE / 2),
-    size: CONTROL_SIZE,
+    x: round(left + CONTROL_PAD),
+    y: round(g.nameMiddle - CONTROL_HEIGHT / 2),
+    width,
+    height: CONTROL_HEIGHT,
     title,
   };
   if (href === undefined) {
-    return { ...box, color: MID[theme] };
+    return {
+      ...box,
+      color: CONTROL_CURRENT[theme],
+      background: {
+        x: round(left + CONTROL_BACKGROUND_INSET),
+        y: round(g.nameMiddle - CONTROL_FRAME_HEIGHT / 2 + CONTROL_BACKGROUND_INSET),
+        width: segment - CONTROL_BACKGROUND_INSET * 2,
+        height: CONTROL_FRAME_HEIGHT - CONTROL_BACKGROUND_INSET * 2,
+        fill: CONTROL_BACKGROUND[theme],
+      },
+    };
   }
   return {
     ...box,
-    color: FAINTEST[theme],
+    color: CONTROL_OTHER[theme],
     href,
     hit: {
-      x: round(left - CONTROL_HIT_PAD),
+      x: round(left),
       y: round(g.nameMiddle - HELP_HIT / 2),
-      width: CONTROL_SIZE + CONTROL_HIT_PAD * 2,
+      width: segment,
       height: HELP_HIT,
     },
   };
 }
 
+/** 区画の幅 */
+const segmentWidth = (icon: ControlIcon) => CONTROL_WIDTH[icon] + CONTROL_PAD * 2;
+
+/** 組を囲む枠。`left` から `right` までの区画を囲み、線が区画の内側に収まるよう半 px 寄せる */
+function layoutFrame(left: number, right: number, g: Geometry, theme: Theme): GrassFrame {
+  return {
+    x: round(left + 0.5),
+    y: round(g.nameMiddle - CONTROL_FRAME_HEIGHT / 2 + 0.5),
+    width: round(right - left - 1),
+    height: CONTROL_FRAME_HEIGHT - 1,
+    stroke: CONTROL_FRAME[theme],
+  };
+}
+
 /**
- * 右下のアイコン (ADR-0031 の 2026-12-06 の改訂 (3)、ADR-0032)。名前の行に、右から期間の組 (ヘルプの押せる範囲の左)、
- * マスの組、JSON の順に置く。切り替えのリンク先が無ければ描かない (説明の図)。JSON は `dataHref` があるときだけ。
- * `left` は一番左のアイコンの左端 (名前はその手前で切る)
+ * 右下のアイコン (ADR-0031 の改訂 (3)・(4)、ADR-0032)。名前の行に、右から期間の組 (ヘルプの押せる範囲の左)、
+ * マスの組、JSON の順に置き、2 つの組はそれぞれ枠で囲む。切り替えのリンク先が無ければ描かない (説明の図)。
+ * JSON は `dataHref` があるときだけで、枠は付けない。`left` は一番左の区画の左端 (名前はその手前で切る)
  */
 function layoutControls(
   input: GrassInput,
   g: Geometry,
   strings: Strings,
   form: GrassForm,
-): { readonly controls: readonly GrassControl[]; readonly left: number } | undefined {
+):
+  | {
+      readonly controls: readonly GrassControl[];
+      readonly frames: readonly GrassFrame[];
+      readonly left: number;
+    }
+  | undefined {
   const links = input.formLinks;
   if (links === undefined) {
     return undefined;
   }
   const { theme } = input;
-  const pitch = CONTROL_SIZE + CONTROL_GAP;
   const helpLeft = g.sumX + g.cell / 2 - HELP_HIT / 2;
-  const yearLeft = helpLeft - CONTROL_HELP_GAP - CONTROL_HIT_PAD - CONTROL_SIZE;
-  const halfLeft = yearLeft - pitch;
-  const dayLeft = halfLeft - CONTROL_GROUP_GAP - CONTROL_SIZE;
-  const slotLeft = dayLeft - pitch;
+  const spanRight = helpLeft - CONTROL_HELP_GAP;
+  const yearLeft = spanRight - segmentWidth("year");
+  const halfLeft = yearLeft - segmentWidth("half");
+  const cellRight = halfLeft - CONTROL_GROUP_GAP;
+  const dayLeft = cellRight - segmentWidth("day");
+  const slotLeft = dayLeft - segmentWidth("slot");
   const link = <K extends string>(current: K, k: K, to: Readonly<Record<K, string>>) =>
     k === current ? undefined : to[k];
   const controls = [
@@ -1117,15 +1181,20 @@ function layoutControls(
       theme,
     ),
   ];
+  const frames = [
+    layoutFrame(slotLeft, cellRight, g, theme),
+    layoutFrame(halfLeft, spanRight, g, theme),
+  ];
   if (input.dataHref === undefined) {
-    return { controls, left: slotLeft };
+    return { controls, frames, left: slotLeft };
   }
-  const dataLeft = slotLeft - CONTROL_GROUP_GAP - CONTROL_SIZE;
+  const dataLeft = slotLeft - CONTROL_GROUP_GAP - segmentWidth("json");
   return {
     controls: [
       layoutControl("data", "json", dataLeft, g, strings.data, input.dataHref, theme),
       ...controls,
     ],
+    frames,
     left: dataLeft,
   };
 }
@@ -1154,6 +1223,8 @@ export function layoutGrass(input: GrassInput): GrassLayout {
     axis: layoutAxis(input, g),
     name: layoutName(input, g, nameRight),
     help: layoutHelp(input, g, strings),
-    ...(controls === undefined ? {} : { controls: controls.controls }),
+    ...(controls === undefined
+      ? {}
+      : { controls: controls.controls, controlFrames: controls.frames }),
   };
 }
