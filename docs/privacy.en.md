@@ -96,7 +96,7 @@ Each day can be drawn as one cell or as three cells for the morning (9:00–13:0
 **The URL for daily numbers (JSON) is separate from the graph URL.** The management page shows the one for your combined total, and the graph dialog opened in Cosense shows the ones for your combined total and for each project.
 Anyone you give this URL to can see **daily minutes written, minutes read, pages edited, pages newly created,
 minutes written on pages you newly created and on pages created by others, links created,
-and minutes written and read in the morning (9:00–13:00), afternoon (13:00–18:00), and night (18:00 to 9:00 the next day).** This URL cannot be derived from the graph URL, so you can choose separately whether to show the numbers to people you showed the graph to.
+and minutes written and read in the morning (9:00–13:00), afternoon (13:00–18:00), and night (18:00 to 9:00 the next day).** **The graph links to this URL in its lower right, so anyone you give a graph URL to can also reach these numbers** (including graph URLs you gave earlier).
 This URL is also derived one-way from the user identifier, and third parties cannot guess or compute it.
 We instruct search engines not to index it.
 
@@ -132,7 +132,7 @@ For both of them:
 
 - It writes only when you have signed in and registered the device, and have installed the UserScript in that project
 - The line contains the URL of the card image, which includes the project name and your username (and the Gyazo image ID, when the image of your profile page is on Gyazo). **In a public project, anyone who views the page can see the image,
-  and can also open other forms of the same image (a year, past years, or how each day is divided) from its URL** (the URL for daily numbers cannot be derived from it)
+  and can also open other forms of the same image (a year, past years, or how each day is divided) from its URL** (the daily numbers can also be reached from the link in its lower right)
 - **If you delete the line, it is placed again the next time you open the project.** To stop it, remove the UserScript line from `code:script.js` on your page
 - The automatically written line is not counted as writing activity
 

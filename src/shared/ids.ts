@@ -96,7 +96,7 @@ export function publicIdOf(uid: string, ph: string): Promise<string> {
 /**
  * 日ごとの集計値の JSON を開く鍵 (ADR-0020)。URL は `/v1/g/{publicId}/{dataKey}.json`。
  *
- * **`publicId` からは導けない。** 計算に uid が要るので、草の URL を受け取った人は内訳の URL を作れない。
+ * **`publicId` からは導けない** (計算に uid が要る)。ただし図には JSON へのリンクを描くので、図を開いた人は辿れる (ADR-0032)。
  * 先頭の `data:` で `publicId` の入力 (`uid:ph`) と分ける。uid は `:` を含まないので、
  * `publicId` の入力の最初の `:` は 28 文字目、こちらは 5 文字目になり、同じ入力にならない。
  */

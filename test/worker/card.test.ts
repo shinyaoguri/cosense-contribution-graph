@@ -219,12 +219,14 @@ describe("図の中の切り替え (ADR-0031)", () => {
     }
   });
 
-  it("**今の形は太字にしない** (さりげなく。#259)", async () => {
+  it("**アイコンは文字を使わず図形で描き、押せるものに `<title>` を付ける** (フォントに頼らない)", async () => {
     const svg = await (await SELF.fetch(DEMO_URL)).text();
     const part = svg.match(/<g data-part="switch".*?<\/g>/s)?.[0] ?? "";
-    expect(part).toContain(">朝昼夜</text>");
-    expect(part).toContain(">半年</text>");
-    expect(part).not.toContain("font-weight");
+    expect(part).not.toContain("<text");
+    expect([...part.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1])).toEqual([
+      "1 日を 1 マスで",
+      "1 年 (直近 53 週)",
+    ]);
   });
 
   it("草の経路 (`{publicId}.svg`) では草の経路へリンクする", async () => {

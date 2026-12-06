@@ -219,6 +219,29 @@ describe("GET /v1/g/{publicId}.svg — D1 の記録", () => {
     expect(await fetchText("?theme=dark")).not.toBe(base);
   });
 
+  it("**図から日ごとの数値 (JSON) へ辿れる。href はパス始まりで、その URL が 200 を返す** (ADR-0032)", async () => {
+    const publicId = await store(randomUid(), PH, [["2026-09-14", 5, 5]]);
+    for (const path of [".svg", "/card.svg", "/card.svg?span=year&cell=day&lang=en"]) {
+      const svg = await (await SELF.fetch(`https://example.com/v1/g/${publicId}${path}`)).text();
+      const href = /<a href="(\/v1\/g\/[^"]+\.json)">/.exec(svg)?.[1];
+      expect(href, path).toMatch(new RegExp(`^/v1/g/${publicId}/[0-9a-f]{32}\\.json$`));
+      const res = await SELF.fetch(`https://example.com${href}`);
+      expect(res.status, path).toBe(200);
+      const body = (await res.json()) as { total: boolean; days: { day: string; w: number }[] };
+      expect(body.total, path).toBe(false);
+      expect(
+        body.days.map((d) => [d.day, d.w]),
+        path,
+      ).toEqual([["2026-09-14", 5]]);
+    }
+  });
+
+  it("**デモの図には JSON のリンクを描かない** (JSON が無い)", async () => {
+    const svg = await (await SELF.fetch("https://example.com/v1/g/demo.svg")).text();
+    expect(svg).toContain('data-part="switch"');
+    expect(svg).not.toContain(".json");
+  });
+
   it("**graphs に無い publicId と、形の違う publicId は 404**", async () => {
     for (const id of ["0".repeat(32), `${"ABCDEF".repeat(5)}AB`, "0".repeat(31), "../x"]) {
       for (const path of [`${id}.svg`, `${id}/card.svg`, `${id}/overview.svg`]) {

@@ -190,7 +190,7 @@ ${grassImage(cardPath, CARD_FORM, "全プロジェクトを合算した直近 26
 ${grassImage(graphPath, GRAPH_FORM, "全プロジェクトを合算した 1 年分の草")}
 <p><code>${escapeHtml(`${deps.publicOrigin}${graphPath}`)}</code></p>
 <p>日ごとの数値 (書いた分・読んだ分・編集したページ数・作ったページ数・作る分・関わる分) の JSON です。
-<strong>この URL を知っている人は、草には出ない内訳まで読めます。</strong>図の URL からは作れない別の URL です。</p>
+<strong>この URL を知っている人は、草には出ない内訳まで読めます。</strong>図の右下のリンクからも辿れるので、図の URL を渡した人も読めます。</p>
 <p><code>${escapeHtml(dataUrl)}</code></p>
 <p><small>プロジェクト別の草の URL は、Cosense のページメニュー「cosense-grass」にプロジェクト名つきで並びます
 (サーバはプロジェクト名を持たないので、この画面では名前を出せません)。</small></p>`;

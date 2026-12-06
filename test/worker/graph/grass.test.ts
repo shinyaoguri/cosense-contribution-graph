@@ -447,146 +447,166 @@ describe("ヘルプのアイコン (ADR-0027)", () => {
   });
 });
 
-describe("右下の切り替え (ADR-0031)", () => {
+describe("右下のアイコン (ADR-0031・0032)", () => {
   const LINKS = {
     span: { half: "/v1/g/x.svg?span=half&cell=slot", year: "/v1/g/x.svg?span=year&cell=slot" },
     cell: { slot: "/v1/g/x.svg?span=half&cell=slot", day: "/v1/g/x.svg?span=half&cell=day" },
   };
-  const groups = (layout: ReturnType<typeof layoutGrass>) => {
-    const [cell, span] = layout.switches ?? [];
-    return { cell, span };
-  };
+  const DATA = "/v1/g/x/y.json";
+  type Controls = NonNullable<ReturnType<typeof layoutGrass>["controls"]>;
+  /** 押せる範囲があればそれ、無ければ箱の左右の端 */
+  const extent = (c: Controls[number]) =>
+    c.hit === undefined
+      ? { left: c.x, right: c.x + c.size }
+      : { left: c.hit.x, right: c.hit.x + c.hit.width };
 
-  it("リンク先が無ければ描かない (説明の図など)", () => {
-    expect(layoutGrass(input()).switches).toBeUndefined();
+  it("切り替えのリンク先が無ければ描かない (説明の図など)。`dataHref` だけでも描かない", () => {
+    expect(layoutGrass(input()).controls).toBeUndefined();
+    expect(layoutGrass(input({ dataHref: DATA })).controls).toBeUndefined();
   });
 
-  it("左にマスの組、右に期間の組を置く", () => {
-    expect(layoutGrass(input({ formLinks: LINKS })).switches?.map((sw) => sw.key)).toEqual([
-      "cell",
-      "span",
+  it("**左から JSON・朝昼夜・1日・半年・1年の順。JSON は `dataHref` があるときだけ**", () => {
+    expect(layoutGrass(input({ formLinks: LINKS })).controls?.map((c) => c.icon)).toEqual([
+      "slot",
+      "day",
+      "half",
+      "year",
     ]);
+    expect(
+      layoutGrass(input({ formLinks: LINKS, dataHref: DATA })).controls?.map((c) => c.icon),
+    ).toEqual(["json", "slot", "day", "half", "year"]);
   });
 
-  it("**今の形は中くらいの灰色で押せず、もう一方はごく淡いリンク** (さりげなく。#259)", () => {
+  it("**今の形は中くらいの灰色で押せず、もう一方と JSON はごく淡いリンク** (さりげなく。#259)", () => {
     for (const span of SPANS) {
       for (const cell of CELLS) {
-        const layout = layoutGrass(input({ form: { span, cell }, formLinks: LINKS }));
+        const controls =
+          layoutGrass(input({ form: { span, cell }, formLinks: LINKS, dataHref: DATA })).controls ??
+          [];
         const label = `${span} ${cell}`;
-        const cases = [
-          { sw: groups(layout).span, now: span === "half" ? 0 : 1, links: LINKS.span },
-          { sw: groups(layout).cell, now: cell === "slot" ? 0 : 1, links: LINKS.cell },
-        ];
-        for (const { sw, now, links } of cases) {
-          const current = sw?.items[now];
-          const other = sw?.items[1 - now];
-          expect(current?.href, label).toBeUndefined();
-          expect(current?.fill, label).toBe("#8c959f");
-          expect(Object.values(links), label).toContain(other?.href);
-          expect(other?.href, label).not.toBe(current?.href);
-          expect(other?.fill, label).toBe("#c8cfd6");
-          expect(sw?.separator.fill, label).toBe("#c8cfd6");
-          expect(other?.hit, label).toBeDefined();
+        for (const c of controls) {
+          const current = c.icon === span || c.icon === cell;
+          expect(c.href === undefined, `${label} ${c.icon}`).toBe(current);
+          expect(c.hit === undefined, `${label} ${c.icon}`).toBe(current);
+          expect(c.color, `${label} ${c.icon}`).toBe(current ? "#8c959f" : "#c8cfd6");
+        }
+        const byIcon = new Map(controls.map((c) => [c.icon, c]));
+        expect(byIcon.get("json")?.href, label).toBe(DATA);
+        expect(byIcon.get(span === "half" ? "year" : "half")?.href, label).toBe(
+          LINKS.span[span === "half" ? "year" : "half"],
+        );
+        expect(byIcon.get(cell === "slot" ? "day" : "slot")?.href, label).toBe(
+          LINKS.cell[cell === "slot" ? "day" : "slot"],
+        );
+      }
+    }
+  });
+
+  it("**どの形でも名前の行に置き、1年をヘルプの左にそろえ、押せる範囲を重ねず外寸に収める**", () => {
+    for (const span of SPANS) {
+      for (const cell of CELLS) {
+        const form = { span, cell };
+        const g = geometryFor(form);
+        const layout = layoutGrass(input({ form, formLinks: LINKS, dataHref: DATA }));
+        const label = `${span} ${cell}`;
+        const controls = layout.controls ?? [];
+        const { help } = layout;
+        const helpLeft = help.cx - help.hit / 2;
+        const last = controls.at(-1);
+        expect(last?.icon, label).toBe("year");
+        expect(last === undefined ? Infinity : extent(last).right, label).toBeLessThanOrEqual(
+          helpLeft,
+        );
+        expect(last === undefined ? 0 : extent(last).right, label).toBeGreaterThan(helpLeft - 6);
+        for (const [i, c] of controls.entries()) {
+          // 箱の真ん中は名前の行の真ん中。4 軸の名前より下で、外寸の中
+          expect(c.y + c.size / 2, `${label} ${c.icon}`).toBe(g.nameMiddle);
+          expect(c.y, `${label} ${c.icon}`).toBeGreaterThan(g.axisNameY);
+          expect(c.y + c.size, `${label} ${c.icon}`).toBeLessThanOrEqual(g.height);
+          if (c.hit !== undefined) {
+            expect(c.hit.y, `${label} ${c.icon}`).toBeGreaterThan(g.axisNameY);
+            expect(c.hit.y + c.hit.height, `${label} ${c.icon}`).toBeLessThanOrEqual(g.height);
+          }
+          const next = controls[i + 1];
+          if (next !== undefined) {
+            expect(extent(c).right, `${label} ${c.icon}`).toBeLessThanOrEqual(extent(next).left);
+          }
         }
       }
     }
   });
 
-  it("**どの形でも名前の行に置き、期間の組をヘルプの左にそろえ、2 組を重ねず外寸に収める** (日本語・英語)", () => {
+  it("**組と組の間は、組の中のアイコンの間より広い** (まとまりが分かる)", () => {
+    const controls = layoutGrass(input({ formLinks: LINKS, dataHref: DATA })).controls ?? [];
+    const gaps = controls.slice(1).map((c, i) => {
+      const prev = controls[i];
+      return prev === undefined ? 0 : c.x - (prev.x + prev.size);
+    });
+    const [jsonSlot, slotDay, dayHalf, halfYear] = gaps;
+    expect(slotDay).toBe(halfYear);
+    expect(jsonSlot).toBe(dayHalf);
+    expect(dayHalf ?? 0).toBeGreaterThan((slotDay ?? 0) + 3);
+  });
+
+  it("**長い名前は一番左のアイコンの手前で `…` を付けて切る** (どの形でも)", () => {
     for (const span of SPANS) {
       for (const cell of CELLS) {
-        for (const lang of ["ja", "en"] as const) {
-          const form = { span, cell };
-          const g = geometryFor(form);
-          const layout = layoutGrass(input({ form, lang, formLinks: LINKS }));
-          const label = `${span} ${cell} ${lang}`;
-          const { cell: cellSw, span: spanSw } = groups(layout);
-          const { help } = layout;
-          const helpLeft = help.cx - help.hit / 2;
-          // 期間の組の右の文字はヘルプのすぐ左。押せる範囲はヘルプの押せる範囲に重ねない
-          const spanRight = spanSw?.items[1];
-          expect(spanRight?.x ?? Infinity, label).toBeLessThan(helpLeft);
-          expect(spanRight?.x ?? 0, label).toBeGreaterThan(helpLeft - 8);
-          if (spanRight?.hit !== undefined) {
-            expect(spanRight.hit.x + spanRight.hit.width, label).toBeLessThanOrEqual(helpLeft);
-          }
-          for (const sw of [cellSw, spanSw]) {
-            expect(sw, label).toBeDefined();
-            // ベースラインは名前の行にそろえ、4 軸の名前より下
-            expect(sw?.y, label).toBe(g.nameY);
-            expect(sw?.y ?? 0, label).toBeGreaterThan(g.axisNameY + 10);
-            // 左の項目は区切りより左、区切りは右の項目の文字より左
-            const rightItem = sw?.items[1];
-            const rightWidth = estimateWidth(rightItem?.text ?? "", 10);
-            expect(sw?.items[0]?.x ?? Infinity, label).toBeLessThan(sw?.separator.x ?? 0);
-            expect(sw?.separator.x ?? Infinity, label).toBeLessThan(
-              (rightItem?.x ?? 0) - rightWidth,
-            );
-            // 押せる範囲も外寸の中で、4 軸の名前にかからない
-            for (const item of sw?.items ?? []) {
-              if (item.hit !== undefined) {
-                expect(item.hit.y, label).toBeGreaterThan(g.axisNameY);
-                expect(item.hit.y + item.hit.height, label).toBeLessThanOrEqual(g.height);
-                expect(item.hit.x, label).toBeGreaterThanOrEqual(0);
-                expect(item.hit.x + item.hit.width, label).toBeLessThanOrEqual(g.width);
-              }
-            }
-          }
-          // マスの組の右端 (押せる範囲を含む) は、期間の組の左の文字より左
-          const spanLeft =
-            (spanSw?.items[0]?.x ?? 0) - estimateWidth(spanSw?.items[0]?.text ?? "", 10);
-          const cellRight = Math.max(
-            ...(cellSw?.items ?? []).map((i) =>
-              i.hit === undefined ? i.x : i.hit.x + i.hit.width,
-            ),
+        for (const dataHref of [undefined, DATA]) {
+          const layout = layoutGrass(
+            input({
+              form: { span, cell },
+              label: "a".repeat(64),
+              user: "漢".repeat(MAX_USER_NAME_LENGTH),
+              icon: "data:image/png;base64,AA==",
+              formLinks: LINKS,
+              ...(dataHref === undefined ? {} : { dataHref }),
+            }),
           );
-          expect(cellRight, label).toBeLessThan(spanLeft - 8);
+          const label = `${span} ${cell} ${dataHref ?? "-"}`;
+          const { user: shown } = layout.name;
+          const first = layout.controls?.[0];
+          expect(shown?.text.endsWith("…"), label).toBe(true);
+          expect(
+            (shown?.x ?? 0) + estimateWidth(shown?.text ?? "", shown?.size ?? 0),
+            label,
+          ).toBeLessThan((first === undefined ? 0 : extent(first).left) - 8);
         }
       }
     }
   });
 
-  it("**長い名前は切り替えの手前で `…` を付けて切る** (どの形でも)", () => {
-    const user = "漢".repeat(MAX_USER_NAME_LENGTH);
-    for (const span of SPANS) {
-      for (const cell of CELLS) {
-        const layout = layoutGrass(
-          input({
-            form: { span, cell },
-            label: "a".repeat(64),
-            user,
-            icon: "data:image/png;base64,AA==",
-            formLinks: LINKS,
-          }),
-        );
-        const label = `${span} ${cell}`;
-        const { user: shown } = layout.name;
-        const cellSw = groups(layout).cell;
-        const switchLeft = Math.min(
-          ...(cellSw?.items ?? []).map((i) =>
-            i.hit === undefined ? i.x - estimateWidth(i.text, 10) : i.hit.x,
-          ),
-        );
-        expect(shown?.text.endsWith("…"), label).toBe(true);
-        expect(
-          (shown?.x ?? 0) + estimateWidth(shown?.text ?? "", shown?.size ?? 0),
-          label,
-        ).toBeLessThan(switchLeft - 8);
-      }
-    }
+  it("**カードでもデモの名前 (cosense-grass / demo) は切らない**", () => {
+    const layout = layoutGrass(
+      input({
+        label: "cosense-grass",
+        user: "demo",
+        icon: "data:image/png;base64,AA==",
+        formLinks: LINKS,
+        dataHref: DATA,
+      }),
+    );
+    expect(layout.name.project?.text).toBe("cosense-grass");
+    expect(layout.name.user?.text).toBe("demo");
   });
 
-  it("文言と `<title>` は lang で変える", () => {
-    const ja = groups(layoutGrass(input({ formLinks: LINKS })));
-    const en = groups(layoutGrass(input({ lang: "en", formLinks: LINKS })));
-    expect(ja.span?.items.map((i) => i.text)).toEqual(["半年", "1年"]);
-    expect(en.span?.items.map((i) => i.text)).toEqual(["Half", "Year"]);
-    expect(ja.span?.items[1]?.title).toBe("直近 1 年で表示");
-    expect(en.span?.items[1]?.title).toBe("Show the last year");
-    expect(ja.cell?.items.map((i) => i.text)).toEqual(["朝昼夜", "1日"]);
-    expect(en.cell?.items.map((i) => i.text)).toEqual(["Slots", "Day"]);
-    expect(ja.cell?.items[1]?.title).toBe("1 日を 1 マスで表示");
-    expect(en.cell?.items[1]?.title).toBe("Show one cell per day");
+  it("`<title>` は lang で変える。リンク先は lang によらない", () => {
+    const ja = layoutGrass(input({ formLinks: LINKS, dataHref: DATA })).controls ?? [];
+    const en = layoutGrass(input({ lang: "en", formLinks: LINKS, dataHref: DATA })).controls ?? [];
+    expect(ja.map((c) => c.title)).toEqual([
+      "日ごとの数値 (JSON)",
+      "1 日を朝・昼・夜の 3 マスで",
+      "1 日を 1 マスで",
+      "半年 (直近 26 週)",
+      "1 年 (直近 53 週)",
+    ]);
+    expect(en.map((c) => c.title)).toEqual([
+      "Daily numbers (JSON)",
+      "Morning, afternoon and night per day",
+      "One cell per day",
+      "Half a year (last 26 weeks)",
+      "A year (last 53 weeks)",
+    ]);
+    expect(en.map((c) => c.href)).toEqual(ja.map((c) => c.href));
   });
 });
 
