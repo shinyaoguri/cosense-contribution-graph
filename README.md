@@ -7,7 +7,7 @@ Cosense (旧 Scrapbox) での活動を、GitHub のコントリビューショ�
 図は画像の URL で共有できるので、Cosense のページにもそのまま貼れる。
 
 <!-- readme-image: demo-card -->
-<img src="https://i.gyazo.com/07e8386c0e53a10c4d784f3009597b1d.png" width="532" alt="直近 26 週の図の例 (デモ)">
+<img src="https://i.gyazo.com/58899aca06acd93f6c842009108d1612.png" width="532" alt="直近 26 週の図の例 (デモ)">
 
 - 本番: <https://grass.soui.dev> ([日本語](https://grass.soui.dev/ja))
 - 配布: Cosense の公開プロジェクト [/cosense-grass](https://scrapbox.io/cosense-grass/)
@@ -33,7 +33,7 @@ Cosense の公式サービスではない。運営元の株式会社 Helpfeel �
 同じ図で 1 年分にしたり、1 日を 1 マスにしたりできる (下は 1 年 × 1 日)。
 
 <!-- readme-image: demo-grass -->
-<img src="https://i.gyazo.com/98a0b9ec396f284bc4e74c29e93ecb5b.png" width="807" alt="1 年分の草の例 (デモ)">
+<img src="https://i.gyazo.com/18b5d1d1ce8d75583ea53722322a3c93.png" width="807" alt="1 年分の草の例 (デモ)">
 
 <!-- readme-image: guide-grass -->
 <img src="https://i.gyazo.com/db197ac239510760b66085a313348329.png" width="672" alt="草の読み方の例">

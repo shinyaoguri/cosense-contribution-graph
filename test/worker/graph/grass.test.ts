@@ -447,7 +447,7 @@ describe("ヘルプのアイコン (ADR-0027)", () => {
   });
 });
 
-describe("右上の切り替え (ADR-0031)", () => {
+describe("右下の切り替え (ADR-0031)", () => {
   const LINKS = {
     span: { half: "/v1/g/x.svg?span=half&cell=slot", year: "/v1/g/x.svg?span=year&cell=slot" },
     cell: { slot: "/v1/g/x.svg?span=half&cell=slot", day: "/v1/g/x.svg?span=half&cell=day" },
@@ -492,7 +492,7 @@ describe("右上の切り替え (ADR-0031)", () => {
     }
   });
 
-  it("**どの形でも期間の組を「計」の列の右端にそろえ、2 組を重ねず月ラベルより上に収める** (日本語・英語)", () => {
+  it("**どの形でも名前の行に置き、期間の組をヘルプの左にそろえ、2 組を重ねず外寸に収める** (日本語・英語)", () => {
     for (const span of SPANS) {
       for (const cell of CELLS) {
         for (const lang of ["ja", "en"] as const) {
@@ -501,14 +501,20 @@ describe("右上の切り替え (ADR-0031)", () => {
           const layout = layoutGrass(input({ form, lang, formLinks: LINKS }));
           const label = `${span} ${cell} ${lang}`;
           const { cell: cellSw, span: spanSw } = groups(layout);
-          expect(spanSw?.items[1]?.x, label).toBeCloseTo(g.sumRight, 1);
-          // 月ラベル (10px) の上端より上にベースラインがある
-          const monthBaseline = Math.min(
-            ...layout.labels.filter((l) => l.y < g.originY).map((l) => l.y),
-          );
+          const { help } = layout;
+          const helpLeft = help.cx - help.hit / 2;
+          // 期間の組の右の文字はヘルプのすぐ左。押せる範囲はヘルプの押せる範囲に重ねない
+          const spanRight = spanSw?.items[1];
+          expect(spanRight?.x ?? Infinity, label).toBeLessThan(helpLeft);
+          expect(spanRight?.x ?? 0, label).toBeGreaterThan(helpLeft - 8);
+          if (spanRight?.hit !== undefined) {
+            expect(spanRight.hit.x + spanRight.hit.width, label).toBeLessThanOrEqual(helpLeft);
+          }
           for (const sw of [cellSw, spanSw]) {
             expect(sw, label).toBeDefined();
-            expect(sw?.y ?? Infinity, label).toBeLessThan(monthBaseline - 10);
+            // ベースラインは名前の行にそろえ、4 軸の名前より下
+            expect(sw?.y, label).toBe(g.nameY);
+            expect(sw?.y ?? 0, label).toBeGreaterThan(g.axisNameY + 10);
             // 左の項目は区切りより左、区切りは右の項目の文字より左
             const rightItem = sw?.items[1];
             const rightWidth = estimateWidth(rightItem?.text ?? "", 10);
@@ -516,10 +522,11 @@ describe("右上の切り替え (ADR-0031)", () => {
             expect(sw?.separator.x ?? Infinity, label).toBeLessThan(
               (rightItem?.x ?? 0) - rightWidth,
             );
-            // 押せる範囲も外寸の中
+            // 押せる範囲も外寸の中で、4 軸の名前にかからない
             for (const item of sw?.items ?? []) {
               if (item.hit !== undefined) {
-                expect(item.hit.y, label).toBeGreaterThanOrEqual(0);
+                expect(item.hit.y, label).toBeGreaterThan(g.axisNameY);
+                expect(item.hit.y + item.hit.height, label).toBeLessThanOrEqual(g.height);
                 expect(item.hit.x, label).toBeGreaterThanOrEqual(0);
                 expect(item.hit.x + item.hit.width, label).toBeLessThanOrEqual(g.width);
               }
@@ -535,6 +542,36 @@ describe("右上の切り替え (ADR-0031)", () => {
           );
           expect(cellRight, label).toBeLessThan(spanLeft - 8);
         }
+      }
+    }
+  });
+
+  it("**長い名前は切り替えの手前で `…` を付けて切る** (どの形でも)", () => {
+    const user = "漢".repeat(MAX_USER_NAME_LENGTH);
+    for (const span of SPANS) {
+      for (const cell of CELLS) {
+        const layout = layoutGrass(
+          input({
+            form: { span, cell },
+            label: "a".repeat(64),
+            user,
+            icon: "data:image/png;base64,AA==",
+            formLinks: LINKS,
+          }),
+        );
+        const label = `${span} ${cell}`;
+        const { user: shown } = layout.name;
+        const cellSw = groups(layout).cell;
+        const switchLeft = Math.min(
+          ...(cellSw?.items ?? []).map((i) =>
+            i.hit === undefined ? i.x - estimateWidth(i.text, 10) : i.hit.x,
+          ),
+        );
+        expect(shown?.text.endsWith("…"), label).toBe(true);
+        expect(
+          (shown?.x ?? 0) + estimateWidth(shown?.text ?? "", shown?.size ?? 0),
+          label,
+        ).toBeLessThan(switchLeft - 8);
       }
     }
   });

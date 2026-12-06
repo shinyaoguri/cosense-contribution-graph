@@ -162,15 +162,15 @@ describe("GET /v1/g/demo/card.svg", () => {
   });
 
   it("**ユーザー名はどの形でもエスケープする** (XSS を塞ぐ要点。Issue #195)", async () => {
-    // 長いと草の右端で `…` に切られるので短くする
-    const attack = encodeURIComponent('"><script>&');
+    // 長いと右下の切り替えの手前で `…` に切られるので短くする (カードでも切られない長さ)
+    const attack = encodeURIComponent('"><b>&');
     for (const span of SPANS) {
       for (const cell of CELLS) {
         const svg = await (
           await SELF.fetch(`${DEMO_URL}?span=${span}&cell=${cell}&u=${attack}`)
         ).text();
-        expect(svg, `${span} ${cell}`).toContain(">&quot;&gt;&lt;script&gt;&amp;</text>");
-        expect(svg).not.toContain("<script");
+        expect(svg, `${span} ${cell}`).toContain(">&quot;&gt;&lt;b&gt;&amp;</text>");
+        expect(svg).not.toContain("<b>");
       }
     }
   });
@@ -203,7 +203,7 @@ describe("GET /v1/g/demo/card.svg", () => {
 });
 
 describe("図の中の切り替え (ADR-0031)", () => {
-  it("**どの形にも右上に切り替えを描き、今でない期間とマスだけを同じ経路へリンクする**", async () => {
+  it("**どの形にも右下に切り替えを描き、今でない期間とマスだけを同じ経路へリンクする**", async () => {
     for (const span of SPANS) {
       for (const cell of CELLS) {
         const svg = await (await SELF.fetch(`${DEMO_URL}?span=${span}&cell=${cell}`)).text();

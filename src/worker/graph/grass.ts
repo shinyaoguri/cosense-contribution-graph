@@ -82,7 +82,7 @@ export type GrassInput = {
   readonly icon?: string;
   /** 合算 (`ph = '*'`) か。プロジェクト名の代わりに合算の印を描き、アイコンは入れない */
   readonly total?: boolean;
-  /** 右上の切り替えのリンク先 (ADR-0031)。無ければ切り替えを描かない (説明の図など) */
+  /** 右下の切り替えのリンク先 (ADR-0031)。無ければ切り替えを描かない (説明の図など) */
   readonly formLinks?: FormLinks;
 };
 
@@ -191,7 +191,7 @@ export type GrassLayout = {
   };
   /** ヘルプのアイコン。名前の行の高さで「計」の列の真下 (ADR-0027) */
   readonly help: GrassHelp;
-  /** 右上の切り替え (ADR-0031)。左からマスの組、期間の組。リンク先が渡されたときだけ */
+  /** 右下の切り替え (ADR-0031)。名前の行のヘルプの左に、左からマスの組、期間の組。リンク先が渡されたときだけ */
   readonly switches?: readonly GrassSwitch[];
 };
 
@@ -212,7 +212,7 @@ type SwitchItem = {
   };
 };
 
-/** 右上の切り替えの 1 組。`半年 | 1年` のように、淡い区切りの左右に項目を置く */
+/** 右下の切り替えの 1 組。`半年 | 1年` のように、淡い区切りの左右に項目を置く */
 type GrassSwitch = {
   /** `cell` (マス) か `span` (期間) */
   readonly key: "cell" | "span";
@@ -438,10 +438,12 @@ const HELP_HIT = 18;
 const ASCII_EM = 0.58;
 const WIDE_EM = 1.05;
 
-// 右上の切り替え (ADR-0031)
-/** ベースライン。月ラベル (草の上端の 11px 上) より上の余白に置く */
-const SWITCH_Y = 16;
+// 右下の切り替え (ADR-0031 の 2026-12-06 の改訂 (2))。ベースラインは名前の行にそろえる
 const SWITCH_SIZE = 10;
+/** 期間の組の右の押せる範囲と、ヘルプの押せる範囲の間 */
+const SWITCH_HELP_GAP = 1;
+/** 名前の行の右端 (`…` で切る位置) と、マスの組の左端の間 */
+const NAME_SWITCH_GAP = 16;
 /** 項目と区切りの `|` の間 */
 const SWITCH_GAP = 7;
 /** マスの組と期間の組の間 */
@@ -907,7 +909,7 @@ export function layoutAxisLine(
  * (プロジェクト名はリンク、アイコンは丸く切り抜く、ユーザー名に `@` は付けない)。区切りの `/` だけ淡くする。
  * 合算は合算の印とユーザー名だけ。**草の右端を超えないよう、見積もり幅で切って `…` を付ける**
  */
-function layoutName(input: GrassInput, g: Geometry): GrassLayout["name"] {
+function layoutName(input: GrassInput, g: Geometry, right: number): GrassLayout["name"] {
   const { theme } = input;
   const scheme = schemeOf(input.palette);
   const total = input.total === true;
@@ -922,7 +924,7 @@ function layoutName(input: GrassInput, g: Geometry): GrassLayout["name"] {
   const icon = total ? undefined : input.icon;
   const project = total ? undefined : input.label;
   const left = total ? g.originX + MARK_SIZE + MARK_GAP : g.originX;
-  const available = g.gridRight - left;
+  const available = right - left;
   const iconBlock = icon === undefined ? 0 : ICON_RADIUS * 2 + ICON_GAP;
 
   const projectText = project;
@@ -962,7 +964,7 @@ function layoutName(input: GrassInput, g: Geometry): GrassLayout["name"] {
   }
   if (input.user !== undefined) {
     let x = left + projectWidth + (projectShown === undefined ? 0 : between);
-    const userShown = truncate(input.user, NAME_SIZE, g.gridRight - x - iconBlock);
+    const userShown = truncate(input.user, NAME_SIZE, right - x - iconBlock);
     if (userShown !== undefined) {
       if (projectShown !== undefined) {
         result.separator = {
@@ -1008,7 +1010,7 @@ function layoutHelp(input: GrassInput, g: Geometry, strings: Strings): GrassHelp
 }
 
 /**
- * 右上の切り替えの 1 組 (ADR-0031)。**右端 `right` から右寄せで置く** (`text-anchor="end"`)。
+ * 右下の切り替えの 1 組 (ADR-0031)。**右端 `right` から右寄せで置く** (`text-anchor="end"`)。
  * 文字幅は見積もりなので、右寄せにして区切りの `|` を実際の幅に近い位置へ置く。
  * **さりげなく描く** (2026-12-06 の改訂、#259): 今の形は中くらいの灰色で太字にせず、もう一方と区切りはごく淡い灰色のリンク
  */
@@ -1019,6 +1021,7 @@ function layoutSwitch<K extends string>(
   labels: Record<K, { readonly label: string; readonly title: string }>,
   links: Readonly<Record<K, string>>,
   right: number,
+  y: number,
   theme: Theme,
 ): { readonly sw: GrassSwitch; readonly left: number } {
   const [first, second] = order;
@@ -1037,7 +1040,7 @@ function layoutSwitch<K extends string>(
       title,
       hit: {
         x: round(x - width - SWITCH_HIT_PAD),
-        y: SWITCH_Y - SWITCH_HIT_ASCENT,
+        y: round(y - SWITCH_HIT_ASCENT),
         width: round(width + SWITCH_HIT_PAD * 2),
         height: SWITCH_HIT_HEIGHT,
       },
@@ -1047,7 +1050,7 @@ function layoutSwitch<K extends string>(
   return {
     sw: {
       key,
-      y: SWITCH_Y,
+      y,
       size: SWITCH_SIZE,
       items: [item(first, firstRight), item(second, round(right))],
       separator: { x: separatorX, text: "|", fill: FAINTEST[theme] },
@@ -1057,27 +1060,29 @@ function layoutSwitch<K extends string>(
 }
 
 /**
- * 右上の切り替え (ADR-0031)。期間の組を「計」の列の右端にそろえ、その左に間を空けてマスの組を置く。
- * リンク先が無ければ描かない (説明の図)
+ * 右下の切り替え (ADR-0031 の 2026-12-06 の改訂 (2))。名前の行に置き、期間の組の押せる範囲をヘルプの押せる範囲の
+ * 左にそろえ、その左に間を空けてマスの組を置く。リンク先が無ければ描かない (説明の図)
  */
 function layoutSwitches(
   input: GrassInput,
   g: Geometry,
   strings: Strings,
   form: GrassForm,
-): readonly GrassSwitch[] | undefined {
+): { readonly switches: readonly GrassSwitch[]; readonly left: number } | undefined {
   const links = input.formLinks;
   if (links === undefined) {
     return undefined;
   }
   const { theme } = input;
+  const helpLeft = g.sumX + g.cell / 2 - HELP_HIT / 2;
   const span = layoutSwitch(
     "span",
     ["half", "year"],
     form.span,
     strings.spans,
     links.span,
-    g.sumRight,
+    helpLeft - SWITCH_HELP_GAP - SWITCH_HIT_PAD,
+    g.nameY,
     theme,
   );
   const cell = layoutSwitch(
@@ -1087,9 +1092,10 @@ function layoutSwitches(
     strings.cells,
     links.cell,
     span.left - SWITCH_GROUP_GAP,
+    g.nameY,
     theme,
   );
-  return [cell.sw, span.sw];
+  return { switches: [cell.sw, span.sw], left: cell.left };
 }
 
 export function layoutGrass(input: GrassInput): GrassLayout {
@@ -1097,6 +1103,9 @@ export function layoutGrass(input: GrassInput): GrassLayout {
   const g = geometryFor(form);
   const strings = STRINGS[input.lang];
   const switches = layoutSwitches(input, g, strings, form);
+  // 名前は草の右端で切る。切り替えがあれば、その手前で切る
+  const nameRight =
+    switches === undefined ? g.gridRight : Math.min(g.gridRight, switches.left - NAME_SWITCH_GAP);
   const { grid, sums } = layoutGrid(input, g);
   return {
     // width / height / viewBox の 3 つを必ず出す。欠けると Cosense でサイズが崩れる (design §8)
@@ -1111,8 +1120,8 @@ export function layoutGrass(input: GrassInput): GrassLayout {
     grid,
     sum: layoutSum(sums, input.theme, g),
     axis: layoutAxis(input, g),
-    name: layoutName(input, g),
+    name: layoutName(input, g, nameRight),
     help: layoutHelp(input, g, strings),
-    ...(switches === undefined ? {} : { switches }),
+    ...(switches === undefined ? {} : { switches: switches.switches }),
   };
 }
