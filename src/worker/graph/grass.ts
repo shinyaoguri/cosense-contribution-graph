@@ -82,8 +82,14 @@ export type GrassInput = {
   readonly icon?: string;
   /** 合算 (`ph = '*'`) か。プロジェクト名の代わりに合算の印を描き、アイコンは入れない */
   readonly total?: boolean;
-  /** 期間の切り替えのリンク先 (ADR-0031)。無ければ切り替えを描かない (説明の図など) */
-  readonly spanLinks?: Readonly<Record<Span, string>>;
+  /** 右上の切り替えのリンク先 (ADR-0031)。無ければ切り替えを描かない (説明の図など) */
+  readonly formLinks?: FormLinks;
+};
+
+/** 図の中の切り替えのリンク先。期間の組とマスの組 (ADR-0031)。`params.ts` の `formLinks` が組み立てる */
+export type FormLinks = {
+  readonly span: Readonly<Record<Span, string>>;
+  readonly cell: Readonly<Record<Cell, string>>;
 };
 
 /** 角の丸めの形。上のマスは上の角だけ、下のマスは下の角だけ、1 日 1 マスと点線の枠は四隅を丸める */
@@ -185,11 +191,11 @@ export type GrassLayout = {
   };
   /** ヘルプのアイコン。名前の行の高さで「計」の列の真下 (ADR-0027) */
   readonly help: GrassHelp;
-  /** 右上の期間の切り替え (ADR-0031)。リンク先が渡されたときだけ */
-  readonly spanSwitch?: GrassSwitch;
+  /** 右上の切り替え (ADR-0031)。左からマスの組、期間の組。リンク先が渡されたときだけ */
+  readonly switches?: readonly GrassSwitch[];
 };
 
-/** 切り替えの 1 項目。今の形は `href` が無く (押せない)、濃く太く描く */
+/** 切り替えの 1 項目。今の形は `href` が無い (押せない) */
 type SwitchItem = {
   /** 右端 (`text-anchor="end"`) */
   readonly x: number;
@@ -206,8 +212,10 @@ type SwitchItem = {
   };
 };
 
-/** 右上の切り替え。`半年 | 1年` のように、淡い区切りの左右に項目を置く */
+/** 右上の切り替えの 1 組。`半年 | 1年` のように、淡い区切りの左右に項目を置く */
 type GrassSwitch = {
+  /** `cell` (マス) か `span` (期間) */
+  readonly key: "cell" | "span";
   readonly y: number;
   readonly size: number;
   readonly items: readonly SwitchItem[];
@@ -436,6 +444,8 @@ const SWITCH_Y = 16;
 const SWITCH_SIZE = 10;
 /** 項目と区切りの `|` の間 */
 const SWITCH_GAP = 7;
+/** マスの組と期間の組の間 */
+const SWITCH_GROUP_GAP = 16;
 /** 押せる範囲を文字の外へ広げる幅と、文字の上下に取る高さ */
 const SWITCH_HIT_PAD = 3;
 const SWITCH_HIT_HEIGHT = 19;
@@ -483,6 +493,8 @@ type Strings = {
   readonly help: string;
   /** 期間の切り替えの文言と `<title>` */
   readonly spans: Record<Span, { readonly label: string; readonly title: string }>;
+  /** マスの切り替えの文言と `<title>` */
+  readonly cells: Record<Cell, { readonly label: string; readonly title: string }>;
 };
 
 /** 英語は Worker のトップ (`site.ts`) の表記 (Create / Grow / Engage / Read) に合わせる */
@@ -497,6 +509,10 @@ const STRINGS: Record<Lang, Strings> = {
       half: { label: "半年", title: "直近 26 週で表示" },
       year: { label: "1年", title: "直近 1 年で表示" },
     },
+    cells: {
+      slot: { label: "朝昼夜", title: "1 日を朝・昼・夜の 3 マスで表示" },
+      day: { label: "1日", title: "1 日を 1 マスで表示" },
+    },
   },
   en: {
     weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
@@ -507,6 +523,10 @@ const STRINGS: Record<Lang, Strings> = {
     spans: {
       half: { label: "Half", title: "Show the last 26 weeks" },
       year: { label: "Year", title: "Show the last year" },
+    },
+    cells: {
+      slot: { label: "Slots", title: "Split each day into morning, afternoon and night" },
+      day: { label: "Day", title: "Show one cell per day" },
     },
   },
 };
@@ -988,34 +1008,32 @@ function layoutHelp(input: GrassInput, g: Geometry, strings: Strings): GrassHelp
 }
 
 /**
- * 右上の期間の切り替え (ADR-0031)。**「計」の列の右端にそろえて右から置く** (`text-anchor="end"`)。
- * 文字幅は見積もりなので、右寄せにして区切りの `|` を実際の幅に近い位置へ置く。今の期間は濃く、もう一方は淡いリンク
+ * 右上の切り替えの 1 組 (ADR-0031)。**右端 `right` から右寄せで置く** (`text-anchor="end"`)。
+ * 文字幅は見積もりなので、右寄せにして区切りの `|` を実際の幅に近い位置へ置く。
+ * **さりげなく描く** (2026-12-06 の改訂、#259): 今の形は中くらいの灰色で太字にせず、もう一方と区切りはごく淡い灰色のリンク
  */
-function layoutSpanSwitch(
-  input: GrassInput,
-  g: Geometry,
-  strings: Strings,
-  span: Span,
-): GrassSwitch | undefined {
-  const links = input.spanLinks;
-  if (links === undefined) {
-    return undefined;
-  }
-  const { theme } = input;
-  const right = round(g.sumRight);
-  const yearWidth = estimateWidth(strings.spans.year.label, SWITCH_SIZE);
-  const separatorX = round(right - yearWidth - SWITCH_GAP);
-  const item = (key: Span, x: number): SwitchItem => {
-    const { label, title } = strings.spans[key];
-    if (key === span) {
-      return { x, text: label, fill: STRONG[theme] };
+function layoutSwitch<K extends string>(
+  key: GrassSwitch["key"],
+  order: readonly [K, K],
+  current: K,
+  labels: Record<K, { readonly label: string; readonly title: string }>,
+  links: Readonly<Record<K, string>>,
+  right: number,
+  theme: Theme,
+): { readonly sw: GrassSwitch; readonly left: number } {
+  const [first, second] = order;
+  const separatorX = round(right - estimateWidth(labels[second].label, SWITCH_SIZE) - SWITCH_GAP);
+  const item = (k: K, x: number): SwitchItem => {
+    const { label, title } = labels[k];
+    if (k === current) {
+      return { x, text: label, fill: MID[theme] };
     }
     const width = estimateWidth(label, SWITCH_SIZE);
     return {
       x,
       text: label,
-      fill: FAINT[theme],
-      href: links[key],
+      fill: FAINTEST[theme],
+      href: links[k],
       title,
       hit: {
         x: round(x - width - SWITCH_HIT_PAD),
@@ -1025,19 +1043,60 @@ function layoutSpanSwitch(
       },
     };
   };
+  const firstRight = round(separatorX - SWITCH_GAP);
   return {
-    y: SWITCH_Y,
-    size: SWITCH_SIZE,
-    items: [item("half", round(separatorX - SWITCH_GAP)), item("year", right)],
-    separator: { x: separatorX, text: "|", fill: FAINT[theme] },
+    sw: {
+      key,
+      y: SWITCH_Y,
+      size: SWITCH_SIZE,
+      items: [item(first, firstRight), item(second, round(right))],
+      separator: { x: separatorX, text: "|", fill: FAINTEST[theme] },
+    },
+    left: firstRight - estimateWidth(labels[first].label, SWITCH_SIZE),
   };
+}
+
+/**
+ * 右上の切り替え (ADR-0031)。期間の組を「計」の列の右端にそろえ、その左に間を空けてマスの組を置く。
+ * リンク先が無ければ描かない (説明の図)
+ */
+function layoutSwitches(
+  input: GrassInput,
+  g: Geometry,
+  strings: Strings,
+  form: GrassForm,
+): readonly GrassSwitch[] | undefined {
+  const links = input.formLinks;
+  if (links === undefined) {
+    return undefined;
+  }
+  const { theme } = input;
+  const span = layoutSwitch(
+    "span",
+    ["half", "year"],
+    form.span,
+    strings.spans,
+    links.span,
+    g.sumRight,
+    theme,
+  );
+  const cell = layoutSwitch(
+    "cell",
+    ["slot", "day"],
+    form.cell,
+    strings.cells,
+    links.cell,
+    span.left - SWITCH_GROUP_GAP,
+    theme,
+  );
+  return [cell.sw, span.sw];
 }
 
 export function layoutGrass(input: GrassInput): GrassLayout {
   const form = input.form ?? CARD_FORM;
   const g = geometryFor(form);
   const strings = STRINGS[input.lang];
-  const spanSwitch = layoutSpanSwitch(input, g, strings, form.span);
+  const switches = layoutSwitches(input, g, strings, form);
   const { grid, sums } = layoutGrid(input, g);
   return {
     // width / height / viewBox の 3 つを必ず出す。欠けると Cosense でサイズが崩れる (design §8)
@@ -1054,6 +1113,6 @@ export function layoutGrass(input: GrassInput): GrassLayout {
     axis: layoutAxis(input, g),
     name: layoutName(input, g),
     help: layoutHelp(input, g, strings),
-    ...(spanSwitch === undefined ? {} : { spanSwitch }),
+    ...(switches === undefined ? {} : { switches }),
   };
 }

@@ -202,19 +202,29 @@ describe("GET /v1/g/demo/card.svg", () => {
   });
 });
 
-describe("図の中の期間の切り替え (ADR-0031)", () => {
-  it("**どの形にも右上に切り替えを描き、今でない期間だけを同じ経路へリンクする**", async () => {
+describe("図の中の切り替え (ADR-0031)", () => {
+  it("**どの形にも右上に切り替えを描き、今でない期間とマスだけを同じ経路へリンクする**", async () => {
     for (const span of SPANS) {
       for (const cell of CELLS) {
         const svg = await (await SELF.fetch(`${DEMO_URL}?span=${span}&cell=${cell}`)).text();
-        const other = span === "half" ? "year" : "half";
-        const part = svg.match(/<g data-part="span".*?<\/g>/s)?.[0] ?? "";
+        const otherSpan = span === "half" ? "year" : "half";
+        const otherCell = cell === "slot" ? "day" : "slot";
+        const part = svg.match(/<g data-part="switch".*?<\/g>/s)?.[0] ?? "";
         const hrefs = [...part.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
         expect(hrefs, `${span} ${cell}`).toEqual([
-          `/v1/g/demo/card.svg?span=${other}&amp;cell=${cell}`,
+          `/v1/g/demo/card.svg?span=${span}&amp;cell=${otherCell}`,
+          `/v1/g/demo/card.svg?span=${otherSpan}&amp;cell=${cell}`,
         ]);
       }
     }
+  });
+
+  it("**今の形は太字にしない** (さりげなく。#259)", async () => {
+    const svg = await (await SELF.fetch(DEMO_URL)).text();
+    const part = svg.match(/<g data-part="switch".*?<\/g>/s)?.[0] ?? "";
+    expect(part).toContain(">朝昼夜</text>");
+    expect(part).toContain(">半年</text>");
+    expect(part).not.toContain("font-weight");
   });
 
   it("草の経路 (`{publicId}.svg`) では草の経路へリンクする", async () => {

@@ -8,11 +8,12 @@
  */
 
 import { fromEpochDay, toEpochDay } from "../shared/epoch-day.ts";
-import { SPAN_WEEKS, type Span } from "../shared/grass.ts";
+import { SPAN_WEEKS } from "../shared/grass.ts";
 import { PH_ALL } from "../shared/ids.ts";
 import { DEFAULT_TIME_ZONE, todayIn } from "./days.ts";
 import type { Minutes } from "./graph/balance.ts";
 import { centerOf } from "./graph/balance.ts";
+import type { FormLinks } from "./graph/grass.ts";
 import { type GrassDay, grassStart, slotPopulation } from "./graph/grass.ts";
 import { buildScale } from "./graph/scale.ts";
 import { renderGrass } from "./grass-svg.ts";
@@ -72,8 +73,8 @@ export type GrassOptions = GrassParams & {
   readonly user?: string;
   /** アイコンの Gyazo の画像 ID (`?i=`。ADR-0028)。UserScript が渡す。同上 (保存しない) */
   readonly gyazo?: string;
-  /** 期間の切り替えのリンク先 (ADR-0031)。`params.ts` の `spanLinks` */
-  readonly spanLinks?: Readonly<Record<Span, string>>;
+  /** 右上の切り替えのリンク先 (ADR-0031)。`params.ts` の `formLinks` */
+  readonly formLinks?: FormLinks;
 };
 
 /**
@@ -161,6 +162,6 @@ export async function renderStoredGrass(
     user,
     icon: iconUri,
     total,
-    ...(options.spanLinks === undefined ? {} : { spanLinks: options.spanLinks }),
+    ...(options.formLinks === undefined ? {} : { formLinks: options.formLinks }),
   });
 }

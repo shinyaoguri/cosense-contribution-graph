@@ -15,11 +15,11 @@ const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 const fetchText = async (url: string, init?: RequestInit) => (await SELF.fetch(url, init)).text();
 
 /**
- * 期間の切り替え (ADR-0031) を除いた本文。**切り替えのリンク先は描いた経路そのもの**なので、
+ * 右上の切り替え (ADR-0031) を除いた本文。**切り替えのリンク先は描いた経路そのもの**なので、
  * 経路どうしで描画が同じかを比べるときは外す
  */
 const drawing = async (url: string) =>
-  (await fetchText(url)).replace(/<g data-part="span"[^>]*>.*?<\/g>/s, "");
+  (await fetchText(url)).replace(/<g data-part="switch"[^>]*>.*?<\/g>/s, "");
 
 /** ルート要素の属性。workerd には DOMParser が無いので正規表現で見る。 */
 function rootAttributes(svg: string): Record<string, string> {
@@ -200,12 +200,13 @@ describe("年を振り返る (Issue #128)", () => {
   });
 
   it("**今年と未来の年は今日が右端になる**。形の違う値も今日に落とす (400 にはしない)", async () => {
-    const now = await fetchText(GRAPH_URL);
+    const now = await drawing(GRAPH_URL);
 
+    // 切り替えのリンク先は `year` を引き継ぐことがあるので、描画だけを比べる
     for (const raw of ["2026", "2099", "abc", "20", "20255", "2025-03", ""]) {
       const res = await SELF.fetch(`${GRAPH_URL}?year=${encodeURIComponent(raw)}`);
       expect(res.status, raw).toBe(200);
-      expect(await res.text(), raw).toBe(now);
+      expect((await res.text()).replace(/<g data-part="switch"[^>]*>.*?<\/g>/s, ""), raw).toBe(now);
     }
   });
 });

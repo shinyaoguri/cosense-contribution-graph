@@ -202,7 +202,7 @@ describe("GET /v1/g/{publicId}.svg — D1 の記録", () => {
     const graph = await fetchText(".svg");
     expect(graph).toMatch(/^<svg [^>]*width="775" height="198"/);
     // 期間の切り替え (ADR-0031) のリンク先は描いた経路そのものなので、経路どうしは切り替えを外して比べる
-    const drawing = (svg: string) => svg.replace(/<g data-part="span".*?<\/g>/s, "");
+    const drawing = (svg: string) => svg.replace(/<g data-part="switch".*?<\/g>/s, "");
     expect(drawing(await fetchText("/card.svg?span=year&cell=day"))).toBe(drawing(graph));
     const card = await fetchText("/card.svg");
     expect(card).toMatch(/^<svg [^>]*width="500" height="400"/);

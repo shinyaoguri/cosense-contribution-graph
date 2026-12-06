@@ -2,7 +2,7 @@ import { fromEpochDay, toEpochDay } from "../shared/epoch-day.ts";
 import { CELLS, type Cell, type GrassForm, SPANS, type Span } from "../shared/grass.ts";
 import { isValidGyazoId } from "../shared/gyazo-id.ts";
 import { isValidProjectName, isValidUserName } from "../shared/project-name.ts";
-import type { Lang, Mode } from "./graph/grass.ts";
+import type { FormLinks, Lang, Mode } from "./graph/grass.ts";
 import { DEFAULT_SCHEME, isSchemeName, type SchemeName, type Theme } from "./graph/scheme.ts";
 
 /**
@@ -116,18 +116,19 @@ export function parseGrassParams(search: URLSearchParams, defaults: GrassForm): 
 }
 
 /**
- * 図の中の期間の切り替えのリンク先 (ADR-0031)。**同じ経路に、検証を通ったクエリだけを載せ直す** (入力をそのまま反射しない)。
+ * 図の中の切り替えのリンク先 (ADR-0031)。**同じ経路に、検証を通ったクエリだけを載せ直す** (入力をそのまま反射しない)。
  *
  * - 名前 (`l` `u`)・アイコン (`i`) と、描画のパラメータのうち既定でないもの (`theme` `mode` `palette` `lang`) を引き継ぐ
- * - `span` と `cell` は今の形から明示する。経路ごとに既定の形が違うので、省くと別の形に戻りうる
- * - **`year` は 1 年へのリンクにだけ引き継ぐ。** `year` があると span が 1 年に固定されるので、半年へ行くときは外す
+ * - `span` と `cell` はリンク先の形から明示する。経路ごとに既定の形が違うので、省くと別の形に戻りうる
+ * - **`year` は 1 年へ行くリンクにだけ引き継ぐ。** `year` があると span が 1 年に固定されるので、半年へ行くときは外す。
+ *   マスの組は期間を変えないので、`year` で 1 年を見ていればそのまま保つ (2026-12-06 の改訂、#259)
  * - href はパス始まり。`grass.soui.dev` と `workers.dev` のどちらで描いても同じ本文 (ETag) になる
  */
-export function spanLinks(
+export function formLinks(
   pathname: string,
   search: URLSearchParams,
   defaults: GrassForm,
-): Record<Span, string> {
+): FormLinks {
   const params = parseGrassParams(search, defaults);
   const kept: [string, string | undefined][] = [
     ["l", parseLabel(search)],
@@ -140,13 +141,13 @@ export function spanLinks(
     ["palette", params.palette === DEFAULT_SCHEME ? undefined : params.palette],
     ["lang", params.lang === "en" ? "en" : undefined],
   ];
-  const href = (span: Span) => {
+  const href = (form: GrassForm) => {
     const query = new URLSearchParams();
     for (const [key, value] of [
       ...kept,
-      ["span", span],
-      ["cell", params.form.cell],
-      ["year", span === "year" ? params.end?.slice(0, 4) : undefined],
+      ["span", form.span],
+      ["cell", form.cell],
+      ["year", form.span === "year" ? params.end?.slice(0, 4) : undefined],
       ...style,
     ] as const) {
       if (value !== undefined) {
@@ -155,5 +156,9 @@ export function spanLinks(
     }
     return `${pathname}?${query.toString()}`;
   };
-  return { half: href("half"), year: href("year") };
+  const { span, cell } = params.form;
+  return {
+    span: { half: href({ span: "half", cell }), year: href({ span: "year", cell }) },
+    cell: { slot: href({ span, cell: "slot" }), day: href({ span, cell: "day" }) },
+  };
 }
