@@ -9,7 +9,7 @@
 
 import { fromEpochDay, toEpochDay } from "../shared/epoch-day.ts";
 import { SPAN_WEEKS } from "../shared/grass.ts";
-import { PH_ALL } from "../shared/ids.ts";
+import { dataKeyOf, PH_ALL } from "../shared/ids.ts";
 import { DEFAULT_TIME_ZONE, todayIn } from "./days.ts";
 import type { Minutes } from "./graph/balance.ts";
 import { centerOf } from "./graph/balance.ts";
@@ -84,6 +84,8 @@ export type GrassOptions = GrassParams & {
  * - 表示する行と `ph = '*'` の母集団を 1 回の batch で読む (`loadGraph` と同じ形)。合算は 1 回だけ読む
  * - **表示する行は右端の翌日まで読む。** 右端の日の夜は翌日の区間 0 を足して組み立てる (過去の年の 12/31 の夜)
  * - 計測開始日は母集団 (`ph = '*'` の全期間) の最も古い日 (草と同じ。Issue #80)
+ * - **切り替えを描くとき (`formLinks` がある) は、日ごとの数値 (JSON) のリンクも添える** (ADR-0032)。
+ *   `graphs` から得た `(uid, ph)` で `dataKey` を計算するので、D1 の読みは増えない。href はパス始まり
  * - **アイコンは `l` と `u` がそろい、合算でないときだけ取りに行く** (`icon` は注入。D1 の読み取りと並べて待つ)。
  *   `?i=` の Gyazo の ID があれば `icon` の 3 つ目に渡す (ADR-0028。非公開プロジェクトのアイコンはこれで取る)
  */
@@ -162,6 +164,11 @@ export async function renderStoredGrass(
     user,
     icon: iconUri,
     total,
-    ...(options.formLinks === undefined ? {} : { formLinks: options.formLinks }),
+    ...(options.formLinks === undefined
+      ? {}
+      : {
+          formLinks: options.formLinks,
+          dataHref: `/v1/g/${publicId}/${await dataKeyOf(graph.uid, graph.ph)}.json`,
+        }),
   });
 }

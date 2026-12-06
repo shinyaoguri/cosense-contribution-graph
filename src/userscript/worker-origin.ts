@@ -135,7 +135,7 @@ export function cardLine(publicId: string, names: Names = {}): string {
 }
 
 /**
- * 日ごとの集計値の JSON (design §6、ADR-0020)。**草の URL からは作れない `dataKey` を並べる。**
+ * 日ごとの集計値の JSON (design §6、ADR-0020)。`publicId` に `dataKey` を並べる (図の右下からも辿れる。ADR-0032)
  * UserScript は uid を持つので、合算にもプロジェクト別にも作れる (ADR-0020 決定 3)
  */
 export function dataUrl(publicId: string, dataKey: string): string {

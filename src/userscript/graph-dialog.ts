@@ -670,7 +670,7 @@ export function createGraphDialog(doc: Document, deps: GraphDialogDependencies):
   const dataNote = () => {
     const note = element(
       "p",
-      "数値 (JSON) の URL を渡すと、日ごとの内訳まで読めます (図の URL からは作れない別の URL で、形によらず全期間の値)。",
+      "数値 (JSON) の URL を渡すと、日ごとの内訳まで読めます (形によらず全期間の値)。図の右下のリンクからも辿れるので、図の URL を渡した人も読めます。",
     );
     note.style.margin = `${INNER_GAP}px 0 0`;
     note.style.fontSize = "smaller";

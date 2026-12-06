@@ -84,6 +84,11 @@ export type GrassInput = {
   readonly total?: boolean;
   /** 右下の切り替えのリンク先 (ADR-0031)。無ければ切り替えを描かない (説明の図など) */
   readonly formLinks?: FormLinks;
+  /**
+   * 日ごとの数値 (JSON) のリンク先 (ADR-0032)。パス始まり。切り替えと一緒のときだけ、マスの組の左に `JSON` を描く。
+   * デモと説明の図には JSON が無いので渡さない
+   */
+  readonly dataHref?: string;
 };
 
 /** 図の中の切り替えのリンク先。期間の組とマスの組 (ADR-0031)。`params.ts` の `formLinks` が組み立てる */
@@ -191,35 +196,36 @@ export type GrassLayout = {
   };
   /** ヘルプのアイコン。名前の行の高さで「計」の列の真下 (ADR-0027) */
   readonly help: GrassHelp;
-  /** 右下の切り替え (ADR-0031)。名前の行のヘルプの左に、左からマスの組、期間の組。リンク先が渡されたときだけ */
-  readonly switches?: readonly GrassSwitch[];
+  /**
+   * 右下の切り替えと数値のリンク (ADR-0031・0032)。名前の行のヘルプの左に、左から JSON・マスの組 (朝昼夜・1日)・
+   * 期間の組 (半年・1年) の**アイコン**。切り替えのリンク先が渡されたときだけ (JSON は `dataHref` もあるときだけ)
+   */
+  readonly controls?: readonly GrassControl[];
 };
 
-/** 切り替えの 1 項目。今の形は `href` が無い (押せない) */
-type SwitchItem = {
-  /** 右端 (`text-anchor="end"`) */
+/** アイコンの形。`slot` は 3 段のマス、`day` は 1 マス、`half` は半分の円、`year` は満ちた円、`json` は波かっこ */
+export type ControlIcon = "slot" | "day" | "half" | "year" | "json";
+
+/** 右下のアイコン 1 つ。**今の形は `href` が無い (押せない)** */
+type GrassControl = {
+  /** `cell` (マス)・`span` (期間)・`data` (日ごとの数値) */
+  readonly key: "cell" | "span" | "data";
+  readonly icon: ControlIcon;
+  /** アイコンの箱の左上と一辺 */
   readonly x: number;
-  readonly text: string;
-  readonly fill: string;
+  readonly y: number;
+  readonly size: number;
+  readonly color: string;
+  /** `<title>`。今の形にも付ける (何の表示かを示す) */
+  readonly title: string;
   readonly href?: string;
-  readonly title?: string;
-  /** 押せる範囲 (透明な四角) */
+  /** 押せる範囲 (透明な四角)。`href` があるときだけ */
   readonly hit?: {
     readonly x: number;
     readonly y: number;
     readonly width: number;
     readonly height: number;
   };
-};
-
-/** 右下の切り替えの 1 組。`半年 | 1年` のように、淡い区切りの左右に項目を置く */
-type GrassSwitch = {
-  /** `cell` (マス) か `span` (期間) */
-  readonly key: "cell" | "span";
-  readonly y: number;
-  readonly size: number;
-  readonly items: readonly SwitchItem[];
-  readonly separator: { readonly x: number; readonly text: string; readonly fill: string };
 };
 
 /** 線だけの丸に、点と棒の `i`。`hit` は押せる範囲 (透明な四角) の一辺 */
@@ -438,20 +444,19 @@ const HELP_HIT = 18;
 const ASCII_EM = 0.58;
 const WIDE_EM = 1.05;
 
-// 右下の切り替え (ADR-0031 の 2026-12-06 の改訂 (2))。ベースラインは名前の行にそろえる
-const SWITCH_SIZE = 10;
+// 右下のアイコン (ADR-0031 の 2026-12-06 の改訂 (3)、ADR-0032)。名前の行の真ん中にそろえる
+/** アイコンの箱の一辺 */
+const CONTROL_SIZE = 10;
+/** 押せる範囲を箱の左右へ広げる幅。組の中のアイコンは押せる範囲が接する間隔で並べる */
+const CONTROL_HIT_PAD = 2;
+/** 組の中のアイコンの間 */
+const CONTROL_GAP = CONTROL_HIT_PAD * 2;
+/** 組と組の間 (JSON とマスの組の間も同じ) */
+const CONTROL_GROUP_GAP = 9;
 /** 期間の組の右の押せる範囲と、ヘルプの押せる範囲の間 */
-const SWITCH_HELP_GAP = 1;
-/** 名前の行の右端 (`…` で切る位置) と、マスの組の左端の間 */
-const NAME_SWITCH_GAP = 16;
-/** 項目と区切りの `|` の間 */
-const SWITCH_GAP = 7;
-/** マスの組と期間の組の間 */
-const SWITCH_GROUP_GAP = 16;
-/** 押せる範囲を文字の外へ広げる幅と、文字の上下に取る高さ */
-const SWITCH_HIT_PAD = 3;
-const SWITCH_HIT_HEIGHT = 19;
-const SWITCH_HIT_ASCENT = 13;
+const CONTROL_HELP_GAP = 2;
+/** 名前の行の右端 (`…` で切る位置) と、一番左のアイコンの間 */
+const NAME_CONTROL_GAP = 14;
 
 // ---- 色 ----
 
@@ -493,10 +498,12 @@ type Strings = {
   readonly axes: readonly [string, string, string, string];
   /** ヘルプのアイコンの `<title>` */
   readonly help: string;
-  /** 期間の切り替えの文言と `<title>` */
-  readonly spans: Record<Span, { readonly label: string; readonly title: string }>;
-  /** マスの切り替えの文言と `<title>` */
-  readonly cells: Record<Cell, { readonly label: string; readonly title: string }>;
+  /** 期間の切り替えのアイコンの `<title>` */
+  readonly spans: Record<Span, string>;
+  /** マスの切り替えのアイコンの `<title>` */
+  readonly cells: Record<Cell, string>;
+  /** 日ごとの数値 (JSON) のアイコンの `<title>` */
+  readonly data: string;
 };
 
 /** 英語は Worker のトップ (`site.ts`) の表記 (Create / Grow / Engage / Read) に合わせる */
@@ -507,13 +514,14 @@ const STRINGS: Record<Lang, Strings> = {
     sum: "計",
     axes: ["作る", "育てる", "関わる", "読む"],
     help: "cosense-grass について",
+    data: "日ごとの数値 (JSON)",
     spans: {
-      half: { label: "半年", title: "直近 26 週で表示" },
-      year: { label: "1年", title: "直近 1 年で表示" },
+      half: "半年 (直近 26 週)",
+      year: "1 年 (直近 53 週)",
     },
     cells: {
-      slot: { label: "朝昼夜", title: "1 日を朝・昼・夜の 3 マスで表示" },
-      day: { label: "1日", title: "1 日を 1 マスで表示" },
+      slot: "1 日を朝・昼・夜の 3 マスで",
+      day: "1 日を 1 マスで",
     },
   },
   en: {
@@ -522,13 +530,14 @@ const STRINGS: Record<Lang, Strings> = {
     sum: "Sum",
     axes: ["Create", "Grow", "Engage", "Read"],
     help: "About cosense-grass",
+    data: "Daily numbers (JSON)",
     spans: {
-      half: { label: "Half", title: "Show the last 26 weeks" },
-      year: { label: "Year", title: "Show the last year" },
+      half: "Half a year (last 26 weeks)",
+      year: "A year (last 53 weeks)",
     },
     cells: {
-      slot: { label: "Slots", title: "Split each day into morning, afternoon and night" },
-      day: { label: "Day", title: "Show one cell per day" },
+      slot: "Morning, afternoon and night per day",
+      day: "One cell per day",
     },
   },
 };
@@ -1010,102 +1019,125 @@ function layoutHelp(input: GrassInput, g: Geometry, strings: Strings): GrassHelp
 }
 
 /**
- * 右下の切り替えの 1 組 (ADR-0031)。**右端 `right` から右寄せで置く** (`text-anchor="end"`)。
- * 文字幅は見積もりなので、右寄せにして区切りの `|` を実際の幅に近い位置へ置く。
- * **さりげなく描く** (2026-12-06 の改訂、#259): 今の形は中くらいの灰色で太字にせず、もう一方と区切りはごく淡い灰色のリンク
+ * 右下のアイコン 1 つ (ADR-0031 の 2026-12-06 の改訂 (3))。**さりげなく描く** (#259): 今の形は中くらいの灰色で押せず、
+ * 押せるものはごく淡い灰色のリンク。押せる範囲は箱の左右に少し広げ、高さはヘルプと同じ
  */
-function layoutSwitch<K extends string>(
-  key: GrassSwitch["key"],
-  order: readonly [K, K],
-  current: K,
-  labels: Record<K, { readonly label: string; readonly title: string }>,
-  links: Readonly<Record<K, string>>,
-  right: number,
-  y: number,
+function layoutControl(
+  key: GrassControl["key"],
+  icon: ControlIcon,
+  left: number,
+  g: Geometry,
+  title: string,
+  href: string | undefined,
   theme: Theme,
-): { readonly sw: GrassSwitch; readonly left: number } {
-  const [first, second] = order;
-  const separatorX = round(right - estimateWidth(labels[second].label, SWITCH_SIZE) - SWITCH_GAP);
-  const item = (k: K, x: number): SwitchItem => {
-    const { label, title } = labels[k];
-    if (k === current) {
-      return { x, text: label, fill: MID[theme] };
-    }
-    const width = estimateWidth(label, SWITCH_SIZE);
-    return {
-      x,
-      text: label,
-      fill: FAINTEST[theme],
-      href: links[k],
-      title,
-      hit: {
-        x: round(x - width - SWITCH_HIT_PAD),
-        y: round(y - SWITCH_HIT_ASCENT),
-        width: round(width + SWITCH_HIT_PAD * 2),
-        height: SWITCH_HIT_HEIGHT,
-      },
-    };
+): GrassControl {
+  const box = {
+    key,
+    icon,
+    x: round(left),
+    y: round(g.nameMiddle - CONTROL_SIZE / 2),
+    size: CONTROL_SIZE,
+    title,
   };
-  const firstRight = round(separatorX - SWITCH_GAP);
+  if (href === undefined) {
+    return { ...box, color: MID[theme] };
+  }
   return {
-    sw: {
-      key,
-      y,
-      size: SWITCH_SIZE,
-      items: [item(first, firstRight), item(second, round(right))],
-      separator: { x: separatorX, text: "|", fill: FAINTEST[theme] },
+    ...box,
+    color: FAINTEST[theme],
+    href,
+    hit: {
+      x: round(left - CONTROL_HIT_PAD),
+      y: round(g.nameMiddle - HELP_HIT / 2),
+      width: CONTROL_SIZE + CONTROL_HIT_PAD * 2,
+      height: HELP_HIT,
     },
-    left: firstRight - estimateWidth(labels[first].label, SWITCH_SIZE),
   };
 }
 
 /**
- * 右下の切り替え (ADR-0031 の 2026-12-06 の改訂 (2))。名前の行に置き、期間の組の押せる範囲をヘルプの押せる範囲の
- * 左にそろえ、その左に間を空けてマスの組を置く。リンク先が無ければ描かない (説明の図)
+ * 右下のアイコン (ADR-0031 の 2026-12-06 の改訂 (3)、ADR-0032)。名前の行に、右から期間の組 (ヘルプの押せる範囲の左)、
+ * マスの組、JSON の順に置く。切り替えのリンク先が無ければ描かない (説明の図)。JSON は `dataHref` があるときだけ。
+ * `left` は一番左のアイコンの左端 (名前はその手前で切る)
  */
-function layoutSwitches(
+function layoutControls(
   input: GrassInput,
   g: Geometry,
   strings: Strings,
   form: GrassForm,
-): { readonly switches: readonly GrassSwitch[]; readonly left: number } | undefined {
+): { readonly controls: readonly GrassControl[]; readonly left: number } | undefined {
   const links = input.formLinks;
   if (links === undefined) {
     return undefined;
   }
   const { theme } = input;
+  const pitch = CONTROL_SIZE + CONTROL_GAP;
   const helpLeft = g.sumX + g.cell / 2 - HELP_HIT / 2;
-  const span = layoutSwitch(
-    "span",
-    ["half", "year"],
-    form.span,
-    strings.spans,
-    links.span,
-    helpLeft - SWITCH_HELP_GAP - SWITCH_HIT_PAD,
-    g.nameY,
-    theme,
-  );
-  const cell = layoutSwitch(
-    "cell",
-    ["slot", "day"],
-    form.cell,
-    strings.cells,
-    links.cell,
-    span.left - SWITCH_GROUP_GAP,
-    g.nameY,
-    theme,
-  );
-  return { switches: [cell.sw, span.sw], left: cell.left };
+  const yearLeft = helpLeft - CONTROL_HELP_GAP - CONTROL_HIT_PAD - CONTROL_SIZE;
+  const halfLeft = yearLeft - pitch;
+  const dayLeft = halfLeft - CONTROL_GROUP_GAP - CONTROL_SIZE;
+  const slotLeft = dayLeft - pitch;
+  const link = <K extends string>(current: K, k: K, to: Readonly<Record<K, string>>) =>
+    k === current ? undefined : to[k];
+  const controls = [
+    layoutControl(
+      "cell",
+      "slot",
+      slotLeft,
+      g,
+      strings.cells.slot,
+      link(form.cell, "slot", links.cell),
+      theme,
+    ),
+    layoutControl(
+      "cell",
+      "day",
+      dayLeft,
+      g,
+      strings.cells.day,
+      link(form.cell, "day", links.cell),
+      theme,
+    ),
+    layoutControl(
+      "span",
+      "half",
+      halfLeft,
+      g,
+      strings.spans.half,
+      link(form.span, "half", links.span),
+      theme,
+    ),
+    layoutControl(
+      "span",
+      "year",
+      yearLeft,
+      g,
+      strings.spans.year,
+      link(form.span, "year", links.span),
+      theme,
+    ),
+  ];
+  if (input.dataHref === undefined) {
+    return { controls, left: slotLeft };
+  }
+  const dataLeft = slotLeft - CONTROL_GROUP_GAP - CONTROL_SIZE;
+  return {
+    controls: [
+      layoutControl("data", "json", dataLeft, g, strings.data, input.dataHref, theme),
+      ...controls,
+    ],
+    left: dataLeft,
+  };
 }
 
 export function layoutGrass(input: GrassInput): GrassLayout {
   const form = input.form ?? CARD_FORM;
   const g = geometryFor(form);
   const strings = STRINGS[input.lang];
-  const switches = layoutSwitches(input, g, strings, form);
-  // 名前は草の右端で切る。切り替えがあれば、その手前で切る
+  const controls = layoutControls(input, g, strings, form);
+  // 名前は草の右端で切る。右下のアイコンがあれば、その手前で切る
   const nameRight =
-    switches === undefined ? g.gridRight : Math.min(g.gridRight, switches.left - NAME_SWITCH_GAP);
+    controls === undefined ? g.gridRight : Math.min(g.gridRight, controls.left - NAME_CONTROL_GAP);
   const { grid, sums } = layoutGrid(input, g);
   return {
     // width / height / viewBox の 3 つを必ず出す。欠けると Cosense でサイズが崩れる (design §8)
@@ -1122,6 +1154,6 @@ export function layoutGrass(input: GrassInput): GrassLayout {
     axis: layoutAxis(input, g),
     name: layoutName(input, g, nameRight),
     help: layoutHelp(input, g, strings),
-    ...(switches === undefined ? {} : { switches: switches.switches }),
+    ...(controls === undefined ? {} : { controls: controls.controls }),
   };
 }

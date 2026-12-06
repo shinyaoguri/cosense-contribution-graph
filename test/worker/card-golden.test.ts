@@ -12,47 +12,47 @@ import { sha256Hex } from "../../src/shared/hash.ts";
 const DEMO_URL = "https://example.com/v1/g/demo/card.svg";
 
 const CASES: readonly (readonly [string, string, string])[] = [
-  ["デモ (日本語・ライト)", "", "dbdb5994ee68e665fe13db72b8a573c503e5de8117187ad0b146f0b90af5658e"],
+  ["デモ (日本語・ライト)", "", "f39bee01eee7a8a499ab164bb23db94e9020e903261f7709f10f6e9bb106cb62"],
   [
     "デモ (日本語・ダーク)",
     "?theme=dark",
-    "05073a43d7a50b747f007a415f9bc8f4bda1486b2312795d6febb9c6425a5b6d",
+    "dcb6bf78ec84f987e9a4878b3bfbc9025f9b84b217c15d92993b57b07cf7d8ac",
   ],
   [
     "デモ (英語・ライト)",
     "?lang=en",
-    "d979156f5489779b0149fbb35e25f922199fe2835d209a1b66d92a2b8fc1810a",
+    "de4df6fdae148d61b38ace7df5fe0813d6de5d4d7e4c3d3ca4f35f4f368c5015",
   ],
   [
     "デモ (英語・ダーク)",
     "?lang=en&theme=dark",
-    "dded1e2814a593c86f5216495664324da20b4dc697dfec57976377936675fb9a",
+    "4d746a5c71765b16760143b9d19385f2669c4feeb0e1708428286d08aaeaf8d1",
   ],
-  ["半年 × 1 日", "?cell=day", "3f1015863aa4df69bfe710dcd309257fc35931fe3c6f467839d3d428e8c837d1"],
+  ["半年 × 1 日", "?cell=day", "34212707aa04209551c737dc8a11abb3d97fb8f85d5d672a72ea7af82ae0a4d8"],
   [
     "1 年 × 3 分割",
     "?span=year",
-    "389ce72d012d6ab37c3ae65fc84db2b185fc22a4a2550e86f8a73542d73c32fc",
+    "aeded75bf9cdce590844d3d4e2f4ed3919fd853dd571a0fc777739f0efd63f46",
   ],
   [
     "1 年 × 1 日",
     "?span=year&cell=day",
-    "db00b44323dd05f7903d5c2dbe72df2bfeab6791486a42725749e95f450efbdc",
+    "2794624a4c51f2fdbab869eb8c36119d0aee5d8ccda709452aa67c687e3a8d34",
   ],
   [
     "1 年 × 1 日 (ダーク・英語)",
     "?span=year&cell=day&theme=dark&lang=en",
-    "866545695e60da83bf21d5129904d69c77373b335f6ab40b4871fc8442ba39a3",
+    "bb837706d4a159174cfe19ec090fd94bf3f8564a29c8280e80fcc6a91c272f80",
   ],
   [
     "書いた分だけ (mode=write)",
     "?mode=write",
-    "176f3c65623f2f2dde0934908cd37ca05b9ccbffb0a1591e6bf1936f723579f6",
+    "41a271c95d7527c6a3073551588326ab31b78bf592a83836b93924f74a7a3b8c",
   ],
   [
     "過去の年 (記録の無い期間)",
     "?year=2025&cell=day",
-    "57f482ec81388c175dc989081ee959ae7486cf1fbaa07274250f60db8ba62cb3",
+    "8e65a4e5f501cb0b1eaf8aeb78a77089ab4925bd255bcc703dc668e706f92a87",
   ],
 ];
 

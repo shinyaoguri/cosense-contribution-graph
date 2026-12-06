@@ -6,6 +6,7 @@
  * **本文を変えると ETag が変わる。** 属性とグループの順は `test/worker/card-golden.test.ts` が固定している。
  */
 import {
+  type ControlIcon,
   type GrassAxis,
   type GrassCell,
   type GrassInput,
@@ -106,30 +107,21 @@ function toSvg(layout: GrassLayout): string {
     `<rect x="${n(help.cx - 0.6)}" y="${n(help.cy - 0.9)}" width="1.2" height="3.7" rx="0.6" fill="${help.stroke}"/>` +
     "</a></g>";
 
-  // 右下の切り替え (ADR-0031)。**`<img>` の間は押せず、画像そのものを開いたときに効く** (ヘルプと同じ)。
-  // 今の形はリンクにしない。マスの組と期間の組を 1 つの g に描く
-  type Switch = NonNullable<typeof layout.switches>[number];
-  const switchItem = (sw: Switch, item: Switch["items"][number]) => {
-    const text = `<text x="${item.x}" y="${sw.y}" text-anchor="end" fill="${item.fill}">${escapeXml(item.text)}</text>`;
-    return item.href === undefined || item.hit === undefined
-      ? text
-      : `<a href="${escapeXml(item.href)}"><title>${escapeXml(item.title ?? "")}</title>` +
-          `<rect x="${item.hit.x}" y="${item.hit.y}" width="${item.hit.width}" height="${item.hit.height}" fill-opacity="0"/>${text}</a>`;
-  };
-  const switchGroup = (sw: Switch) =>
-    (sw.items[0] === undefined ? "" : switchItem(sw, sw.items[0])) +
-    `<text x="${sw.separator.x}" y="${sw.y}" text-anchor="middle" fill="${sw.separator.fill}">${sw.separator.text}</text>` +
-    sw.items
-      .slice(1)
-      .map((item) => switchItem(sw, item))
-      .join("");
-  const switches = layout.switches;
-  const switchSvg =
-    switches === undefined || switches[0] === undefined
+  // 右下のアイコン (ADR-0031・0032)。**`<img>` の間は押せず、画像そのものを開いたときに効く** (ヘルプと同じ)。
+  // 今の形はリンクにしない。フォントに頼らず図形で描く
+  const controls = layout.controls;
+  const controlSvg =
+    controls === undefined
       ? ""
-      : `<g data-part="switch" font-family="${layout.fontFamily}" font-size="${switches[0].size}">` +
-        switches.map(switchGroup).join("") +
-        "</g>";
+      : `<g data-part="switch">${controls
+          .map((c) => {
+            const shape = controlIcon(c.icon, c.x, c.y, c.size, c.color);
+            return c.href === undefined || c.hit === undefined
+              ? shape
+              : `<a href="${escapeXml(c.href)}"><title>${escapeXml(c.title)}</title>` +
+                  `<rect x="${c.hit.x}" y="${c.hit.y}" width="${c.hit.width}" height="${c.hit.height}" fill-opacity="0"/>${shape}</a>`;
+          })
+          .join("")}</g>`;
 
   // width / height / viewBox の 3 つを必ず出す。欠けると Cosense でサイズが崩れる (design §8)
   return (
@@ -143,12 +135,47 @@ function toSvg(layout: GrassLayout): string {
       ? ""
       : `<g data-part="name" font-family="${layout.fontFamily}">${nameRow}</g>`) +
     helpIcon +
-    switchSvg +
+    controlSvg +
     "</svg>"
   );
 }
 
 /** カードの図の SVG を返す。 */
+/**
+ * 右下のアイコンの図形 (箱の左上 `x, y`、一辺 `size`)。`slot` は 3 段のマス、`day` は 1 マス (草のマスの形)、
+ * `half` は半分を塗った円、`year` は塗った円 (期間の長さ)、`json` は波かっこ (日ごとの数値)
+ */
+function controlIcon(icon: ControlIcon, x: number, y: number, size: number, color: string): string {
+  const u = size / 10;
+  const p = (dx: number, dy: number) => `${n(x + dx * u)},${n(y + dy * u)}`;
+  const cx = n(x + size / 2);
+  const cy = n(y + size / 2);
+  switch (icon) {
+    case "slot":
+      return [0.4, 3.6, 6.8]
+        .map(
+          (dy) =>
+            `<rect x="${n(x + 2 * u)}" y="${n(y + dy * u)}" width="${n(6 * u)}" height="${n(2.8 * u)}" rx="${n(0.8 * u)}" fill="${color}"/>`,
+        )
+        .join("");
+    case "day":
+      return `<rect x="${n(x + u)}" y="${n(y + u)}" width="${n(8 * u)}" height="${n(8 * u)}" rx="${n(1.6 * u)}" fill="${color}"/>`;
+    case "half":
+      return (
+        `<circle cx="${cx}" cy="${cy}" r="${n(4.4 * u)}" fill="none" stroke="${color}"/>` +
+        `<path d="M${p(5, 0.6)}A${n(4.4 * u)} ${n(4.4 * u)} 0 0 0 ${p(5, 9.4)}Z" fill="${color}"/>`
+      );
+    case "year":
+      return `<circle cx="${cx}" cy="${cy}" r="${n(4.9 * u)}" fill="${color}"/>`;
+    case "json":
+      return (
+        `<path d="M${p(3.6, 0.6)}C${p(2.2, 0.6)} ${p(2.2, 1.6)} ${p(2.2, 3)}L${p(2.2, 3.9)}C${p(2.2, 4.6)} ${p(1.7, 5)} ${p(0.8, 5)}C${p(1.7, 5)} ${p(2.2, 5.4)} ${p(2.2, 6.1)}L${p(2.2, 7)}C${p(2.2, 8.4)} ${p(2.2, 9.4)} ${p(3.6, 9.4)}` +
+        `M${p(6.4, 0.6)}C${p(7.8, 0.6)} ${p(7.8, 1.6)} ${p(7.8, 3)}L${p(7.8, 3.9)}C${p(7.8, 4.6)} ${p(8.3, 5)} ${p(9.2, 5)}C${p(8.3, 5)} ${p(7.8, 5.4)} ${p(7.8, 6.1)}L${p(7.8, 7)}C${p(7.8, 8.4)} ${p(7.8, 9.4)} ${p(6.4, 9.4)}" ` +
+        `fill="none" stroke="${color}" stroke-width="1.2" stroke-linecap="round"/>`
+      );
+  }
+}
+
 export function renderGrass(input: GrassInput): string {
   return toSvg(layoutGrass(input));
 }
