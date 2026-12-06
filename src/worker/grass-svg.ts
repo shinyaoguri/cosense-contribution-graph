@@ -108,20 +108,34 @@ function toSvg(layout: GrassLayout): string {
     "</a></g>";
 
   // 右下のアイコン (ADR-0031・0032)。**`<img>` の間は押せず、画像そのものを開いたときに効く** (ヘルプと同じ)。
-  // 今の形はリンクにしない。フォントに頼らず図形で描く
+  // 組ごとに枠で囲み、今の形はリンクにせず下地を敷く。フォントに頼らず図形で描く。
+  // **中に `<g>` を入れない** (テストが `<g data-part="switch">…</g>` を最短一致で外す)
   const controls = layout.controls;
   const controlSvg =
     controls === undefined
       ? ""
-      : `<g data-part="switch">${controls
+      : '<g data-part="switch">' +
+        (layout.controlFrames ?? [])
+          .map(
+            (f) =>
+              `<rect x="${f.x}" y="${f.y}" width="${f.width}" height="${f.height}" rx="4" fill="none" stroke="${f.stroke}"/>`,
+          )
+          .join("") +
+        controls
           .map((c) => {
-            const shape = controlIcon(c.icon, c.x, c.y, c.size, c.color);
+            const shape = controlIcon(c.icon, c.x, c.y, c.width, c.height, c.color);
+            const b = c.background;
+            const background =
+              b === undefined
+                ? ""
+                : `<rect x="${b.x}" y="${b.y}" width="${n(b.width)}" height="${n(b.height)}" rx="3" fill="${b.fill}"/>`;
             return c.href === undefined || c.hit === undefined
-              ? shape
+              ? background + shape
               : `<a href="${escapeXml(c.href)}"><title>${escapeXml(c.title)}</title>` +
                   `<rect x="${c.hit.x}" y="${c.hit.y}" width="${c.hit.width}" height="${c.hit.height}" fill-opacity="0"/>${shape}</a>`;
           })
-          .join("")}</g>`;
+          .join("") +
+        "</g>";
 
   // width / height / viewBox の 3 つを必ず出す。欠けると Cosense でサイズが崩れる (design §8)
   return (
@@ -141,15 +155,49 @@ function toSvg(layout: GrassLayout): string {
 }
 
 /** カードの図の SVG を返す。 */
+/** 期間のアイコンの草 (3 段 × 列)。マスの一辺と間隔 */
+const MINI_CELL = 2.2;
+const MINI_PITCH = 3;
+
+/** 3 段 × `columns` 列の小さな草を、箱の真ん中に 1 本の `<path>` で描く (期間の長さを草の長さで表す) */
+function miniGrass(
+  columns: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: string,
+) {
+  const span = (count: number) => count * MINI_PITCH - (MINI_PITCH - MINI_CELL);
+  const left = x + (width - span(columns)) / 2;
+  const top = y + (height - span(3)) / 2;
+  let d = "";
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < columns; col++) {
+      d += `M${n(left + col * MINI_PITCH)} ${n(top + row * MINI_PITCH)}h${MINI_CELL}v${MINI_CELL}h-${MINI_CELL}z`;
+    }
+  }
+  return `<path d="${d}" fill="${color}"/>`;
+}
+
 /**
- * 右下のアイコンの図形 (箱の左上 `x, y`、一辺 `size`)。`slot` は 3 段のマス、`day` は 1 マス (草のマスの形)、
- * `half` は半分を塗った円、`year` は塗った円 (期間の長さ)、`json` は波かっこ (日ごとの数値)
+ * 右下のアイコンの図形 (箱の左上 `x, y`、幅 `width`・高さ `height`)。`slot` は 3 段のマス、`day` は 1 マス (草のマスの形)、
+ * `half` は 3 列の短い草、`year` は 6 列の長い草 (期間の長さ。ADR-0031 の改訂 (4))、`json` は波かっこ (日ごとの数値)。
+ * `half` と `year` 以外は高さの正方形に描く
  */
-function controlIcon(icon: ControlIcon, x: number, y: number, size: number, color: string): string {
-  const u = size / 10;
+function controlIcon(
+  icon: ControlIcon,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: string,
+): string {
+  if (icon === "half" || icon === "year") {
+    return miniGrass(icon === "half" ? 3 : 6, x, y, width, height, color);
+  }
+  const u = height / 10;
   const p = (dx: number, dy: number) => `${n(x + dx * u)},${n(y + dy * u)}`;
-  const cx = n(x + size / 2);
-  const cy = n(y + size / 2);
   switch (icon) {
     case "slot":
       return [0.4, 3.6, 6.8]
@@ -160,13 +208,6 @@ function controlIcon(icon: ControlIcon, x: number, y: number, size: number, colo
         .join("");
     case "day":
       return `<rect x="${n(x + u)}" y="${n(y + u)}" width="${n(8 * u)}" height="${n(8 * u)}" rx="${n(1.6 * u)}" fill="${color}"/>`;
-    case "half":
-      return (
-        `<circle cx="${cx}" cy="${cy}" r="${n(4.4 * u)}" fill="none" stroke="${color}"/>` +
-        `<path d="M${p(5, 0.6)}A${n(4.4 * u)} ${n(4.4 * u)} 0 0 0 ${p(5, 9.4)}Z" fill="${color}"/>`
-      );
-    case "year":
-      return `<circle cx="${cx}" cy="${cy}" r="${n(4.9 * u)}" fill="${color}"/>`;
     case "json":
       return (
         `<path d="M${p(3.6, 0.6)}C${p(2.2, 0.6)} ${p(2.2, 1.6)} ${p(2.2, 3)}L${p(2.2, 3.9)}C${p(2.2, 4.6)} ${p(1.7, 5)} ${p(0.8, 5)}C${p(1.7, 5)} ${p(2.2, 5.4)} ${p(2.2, 6.1)}L${p(2.2, 7)}C${p(2.2, 8.4)} ${p(2.2, 9.4)} ${p(3.6, 9.4)}` +

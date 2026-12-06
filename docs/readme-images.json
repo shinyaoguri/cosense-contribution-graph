@@ -5,16 +5,16 @@
       "path": "/v1/g/demo/card.svg",
       "alt": "直近 26 週の図の例 (デモ)",
       "width": 532,
-      "sha256": "f39bee01eee7a8a499ab164bb23db94e9020e903261f7709f10f6e9bb106cb62",
-      "url": "https://i.gyazo.com/d16dc67f1c3d9634b4829ba879ae080e.png"
+      "sha256": "fa2dde6bb107c58c199acf34e8676d1d2481c55551ec4dd022bab6ae622e4d8e",
+      "url": "https://i.gyazo.com/572d7db573e7f9772177fbc64972e6d0.png"
     },
     {
       "name": "demo-grass",
       "path": "/v1/g/demo.svg",
       "alt": "1 年分の草の例 (デモ)",
       "width": 807,
-      "sha256": "70738398986200ac019e4ac1c1290944a0305734cdc3184096bc499bd7e8ecb8",
-      "url": "https://i.gyazo.com/0b1dd7051dcb2729c3d56719d8cf6ce4.png"
+      "sha256": "33b8a89b9ed1f088d63c35ab5b8f51863fdbdec08ee3ec59871bdae2ea0f989d",
+      "url": "https://i.gyazo.com/12b990f130a0eed9a1ccaa17f7614f26.png"
     },
     {
       "name": "guide-minutes",

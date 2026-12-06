@@ -457,7 +457,7 @@ describe("右下のアイコン (ADR-0031・0032)", () => {
   /** 押せる範囲があればそれ、無ければ箱の左右の端 */
   const extent = (c: Controls[number]) =>
     c.hit === undefined
-      ? { left: c.x, right: c.x + c.size }
+      ? { left: c.x, right: c.x + c.width }
       : { left: c.hit.x, right: c.hit.x + c.hit.width };
 
   it("切り替えのリンク先が無ければ描かない (説明の図など)。`dataHref` だけでも描かない", () => {
@@ -477,7 +477,7 @@ describe("右下のアイコン (ADR-0031・0032)", () => {
     ).toEqual(["json", "slot", "day", "half", "year"]);
   });
 
-  it("**今の形は中くらいの灰色で押せず、もう一方と JSON はごく淡いリンク** (さりげなく。#259)", () => {
+  it("**今の形は下地を敷いて少し濃く押せず、もう一方と JSON は淡いリンクで下地なし** (ADR-0031 の改訂 (4))", () => {
     for (const span of SPANS) {
       for (const cell of CELLS) {
         const controls =
@@ -488,7 +488,8 @@ describe("右下のアイコン (ADR-0031・0032)", () => {
           const current = c.icon === span || c.icon === cell;
           expect(c.href === undefined, `${label} ${c.icon}`).toBe(current);
           expect(c.hit === undefined, `${label} ${c.icon}`).toBe(current);
-          expect(c.color, `${label} ${c.icon}`).toBe(current ? "#8c959f" : "#c8cfd6");
+          expect(c.color, `${label} ${c.icon}`).toBe(current ? "#6e7781" : "#afb8c1");
+          expect(c.background?.fill, `${label} ${c.icon}`).toBe(current ? "#eaeef2" : undefined);
         }
         const byIcon = new Map(controls.map((c) => [c.icon, c]));
         expect(byIcon.get("json")?.href, label).toBe(DATA);
@@ -520,9 +521,9 @@ describe("右下のアイコン (ADR-0031・0032)", () => {
         expect(last === undefined ? 0 : extent(last).right, label).toBeGreaterThan(helpLeft - 6);
         for (const [i, c] of controls.entries()) {
           // 箱の真ん中は名前の行の真ん中。4 軸の名前より下で、外寸の中
-          expect(c.y + c.size / 2, `${label} ${c.icon}`).toBe(g.nameMiddle);
+          expect(c.y + c.height / 2, `${label} ${c.icon}`).toBe(g.nameMiddle);
           expect(c.y, `${label} ${c.icon}`).toBeGreaterThan(g.axisNameY);
-          expect(c.y + c.size, `${label} ${c.icon}`).toBeLessThanOrEqual(g.height);
+          expect(c.y + c.height, `${label} ${c.icon}`).toBeLessThanOrEqual(g.height);
           if (c.hit !== undefined) {
             expect(c.hit.y, `${label} ${c.icon}`).toBeGreaterThan(g.axisNameY);
             expect(c.hit.y + c.hit.height, `${label} ${c.icon}`).toBeLessThanOrEqual(g.height);
@@ -536,16 +537,67 @@ describe("右下のアイコン (ADR-0031・0032)", () => {
     }
   });
 
-  it("**組と組の間は、組の中のアイコンの間より広い** (まとまりが分かる)", () => {
-    const controls = layoutGrass(input({ formLinks: LINKS, dataHref: DATA })).controls ?? [];
-    const gaps = controls.slice(1).map((c, i) => {
-      const prev = controls[i];
-      return prev === undefined ? 0 : c.x - (prev.x + prev.size);
-    });
-    const [jsonSlot, slotDay, dayHalf, halfYear] = gaps;
-    expect(slotDay).toBe(halfYear);
-    expect(jsonSlot).toBe(dayHalf);
-    expect(dayHalf ?? 0).toBeGreaterThan((slotDay ?? 0) + 3);
+  it("**期間の組とマスの組を、それぞれ 1 つの枠で囲む。JSON は囲まない** (どの組か分かる。ADR-0031 の改訂 (4))", () => {
+    for (const span of SPANS) {
+      for (const cell of CELLS) {
+        const form = { span, cell };
+        const g = geometryFor(form);
+        const layout = layoutGrass(input({ form, formLinks: LINKS, dataHref: DATA }));
+        const label = `${span} ${cell}`;
+        const frames = layout.controlFrames ?? [];
+        expect(frames, label).toHaveLength(2);
+        /** 区画の範囲。今の形は下地から、押せるものは押せる範囲から */
+        const segment = (c: Controls[number]) =>
+          c.hit ??
+          (c.background === undefined
+            ? { x: c.x, width: c.width }
+            : { x: c.background.x - 1.5, width: c.background.width + 3 });
+        const inside = (f: (typeof frames)[number], c: Controls[number]) => {
+          const s = segment(c);
+          return f.x <= s.x + 0.5 + 1e-6 && s.x + s.width - 0.5 <= f.x + f.width + 1e-6;
+        };
+        const groups = [
+          (layout.controls ?? []).filter((c) => c.key === "cell"),
+          (layout.controls ?? []).filter((c) => c.key === "span"),
+        ];
+        for (const [i, frame] of frames.entries()) {
+          const members = groups[i] ?? [];
+          expect(members, label).toHaveLength(2);
+          for (const c of layout.controls ?? []) {
+            // 組のアイコンはその枠の中に収まり、ほかの組と JSON は外にある
+            expect(inside(frame, c), `${label} ${i} ${c.icon}`).toBe(members.includes(c));
+            // 箱は枠の上下の中に収まる
+            expect(c.y, `${label} ${c.icon}`).toBeGreaterThan(frame.y);
+            expect(c.y + c.height, `${label} ${c.icon}`).toBeLessThan(frame.y + frame.height);
+          }
+          expect(frame.y, label).toBeGreaterThan(g.axisNameY);
+          expect(frame.y + frame.height, label).toBeLessThanOrEqual(g.height);
+        }
+        const [cellFrame, spanFrame] = frames;
+        expect((cellFrame?.x ?? 0) + (cellFrame?.width ?? 0), label).toBeLessThan(
+          spanFrame?.x ?? 0,
+        );
+        // 今の形の下地は、自分の組の枠の内側
+        for (const c of layout.controls ?? []) {
+          const b = c.background;
+          if (b === undefined) {
+            continue;
+          }
+          const frame = frames[c.key === "cell" ? 0 : 1];
+          expect(b.x, `${label} ${c.icon}`).toBeGreaterThan(frame?.x ?? Infinity);
+          expect(b.x + b.width, `${label} ${c.icon}`).toBeLessThan(
+            (frame?.x ?? 0) + (frame?.width ?? 0),
+          );
+        }
+      }
+    }
+    expect(layoutGrass(input()).controlFrames).toBeUndefined();
+  });
+
+  it("**期間のアイコンは草の長さで描き分ける: 1年は半年より横に長い**", () => {
+    const controls = layoutGrass(input({ formLinks: LINKS })).controls ?? [];
+    const width = (icon: string) => controls.find((c) => c.icon === icon)?.width ?? 0;
+    expect(width("year")).toBeGreaterThan(width("half") * 1.5);
   });
 
   it("**長い名前は一番左のアイコンの手前で `…` を付けて切る** (どの形でも)", () => {
