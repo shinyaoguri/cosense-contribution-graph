@@ -114,3 +114,46 @@ export function parseGrassParams(search: URLSearchParams, defaults: GrassForm): 
     ...(end === undefined ? {} : { end }),
   };
 }
+
+/**
+ * 図の中の期間の切り替えのリンク先 (ADR-0031)。**同じ経路に、検証を通ったクエリだけを載せ直す** (入力をそのまま反射しない)。
+ *
+ * - 名前 (`l` `u`)・アイコン (`i`) と、描画のパラメータのうち既定でないもの (`theme` `mode` `palette` `lang`) を引き継ぐ
+ * - `span` と `cell` は今の形から明示する。経路ごとに既定の形が違うので、省くと別の形に戻りうる
+ * - **`year` は 1 年へのリンクにだけ引き継ぐ。** `year` があると span が 1 年に固定されるので、半年へ行くときは外す
+ * - href はパス始まり。`grass.soui.dev` と `workers.dev` のどちらで描いても同じ本文 (ETag) になる
+ */
+export function spanLinks(
+  pathname: string,
+  search: URLSearchParams,
+  defaults: GrassForm,
+): Record<Span, string> {
+  const params = parseGrassParams(search, defaults);
+  const kept: [string, string | undefined][] = [
+    ["l", parseLabel(search)],
+    ["u", parseUser(search)],
+    ["i", parseIcon(search)],
+  ];
+  const style: [string, string | undefined][] = [
+    ["theme", params.theme === "dark" ? "dark" : undefined],
+    ["mode", params.mode === "write" ? "write" : undefined],
+    ["palette", params.palette === DEFAULT_SCHEME ? undefined : params.palette],
+    ["lang", params.lang === "en" ? "en" : undefined],
+  ];
+  const href = (span: Span) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of [
+      ...kept,
+      ["span", span],
+      ["cell", params.form.cell],
+      ["year", span === "year" ? params.end?.slice(0, 4) : undefined],
+      ...style,
+    ] as const) {
+      if (value !== undefined) {
+        query.set(key, value);
+      }
+    }
+    return `${pathname}?${query.toString()}`;
+  };
+  return { half: href("half"), year: href("year") };
+}

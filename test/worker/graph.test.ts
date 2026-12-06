@@ -14,6 +14,13 @@ const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 
 const fetchText = async (url: string, init?: RequestInit) => (await SELF.fetch(url, init)).text();
 
+/**
+ * 期間の切り替え (ADR-0031) を除いた本文。**切り替えのリンク先は描いた経路そのもの**なので、
+ * 経路どうしで描画が同じかを比べるときは外す
+ */
+const drawing = async (url: string) =>
+  (await fetchText(url)).replace(/<g data-part="span"[^>]*>.*?<\/g>/s, "");
+
 /** ルート要素の属性。workerd には DOMParser が無いので正規表現で見る。 */
 function rootAttributes(svg: string): Record<string, string> {
   const open = /^<svg\b([^>]*)>/.exec(svg);
@@ -32,7 +39,7 @@ function monthLabels(svg: string): string[] {
 
 describe("既定の形は経路ごとに違い、描画は同じ (ADR-0026 決定 6)", () => {
   it("**`{publicId}.svg` の既定は 1 年 × 1 日** (貼ってある草の意味を保つ)", async () => {
-    expect(await fetchText(GRAPH_URL)).toBe(await fetchText(`${CARD_URL}?span=year&cell=day`));
+    expect(await drawing(GRAPH_URL)).toBe(await drawing(`${CARD_URL}?span=year&cell=day`));
     const { width, height } = GRASS_SIZES[GRAPH_FORM.span][GRAPH_FORM.cell];
     expect(rootAttributes(await fetchText(GRAPH_URL))).toMatchObject({
       xmlns: "http://www.w3.org/2000/svg",
@@ -52,10 +59,10 @@ describe("既定の形は経路ごとに違い、描画は同じ (ADR-0026 決�
   });
 
   it("**どの経路も同じクエリを受ける**", async () => {
-    expect(await fetchText(`${GRAPH_URL}?span=half&cell=slot&theme=dark`)).toBe(
-      await fetchText(`${CARD_URL}?theme=dark`),
+    expect(await drawing(`${GRAPH_URL}?span=half&cell=slot&theme=dark`)).toBe(
+      await drawing(`${CARD_URL}?theme=dark`),
     );
-    expect(await fetchText(`${OVERVIEW_URL}?span=year&cell=day`)).toBe(await fetchText(GRAPH_URL));
+    expect(await drawing(`${OVERVIEW_URL}?span=year&cell=day`)).toBe(await drawing(GRAPH_URL));
   });
 
   it("**weeks は読まない** (貼ってある `weeks=26` の草も 1 年で描く)", async () => {
@@ -178,8 +185,8 @@ describe("年を振り返る (Issue #128)", () => {
   });
 
   it("**`card.svg` でも year は 1 年の期間になる** (span によらない)", async () => {
-    expect(await fetchText(`${CARD_URL}?year=2025&cell=day`)).toBe(
-      await fetchText(`${GRAPH_URL}?year=2025`),
+    expect(await drawing(`${CARD_URL}?year=2025&cell=day`)).toBe(
+      await drawing(`${GRAPH_URL}?year=2025`),
     );
   });
 

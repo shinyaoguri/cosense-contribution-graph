@@ -38,7 +38,7 @@ import { googleKeys } from "./idtoken.ts";
 import { handleIngest } from "./ingest.ts";
 import { type GraphData, loadGraphData } from "./json.ts";
 import { d1KeyResolver } from "./keys.ts";
-import { parseGrassParams, parseIcon, parseLabel, parseUser } from "./params.ts";
+import { parseGrassParams, parseIcon, parseLabel, parseUser, spanLinks } from "./params.ts";
 import { handleProbe } from "./probe.ts";
 import { HOME_JA_PATH, HOME_PATH, handleHome, handlePrivacy } from "./site.ts";
 
@@ -65,6 +65,12 @@ const GRASS_ROUTES = [
   // 活動の概観 (ADR-0021) は廃止した。**壊れた画像にしないよう、カードの既定を返す**
   { path: /^\/v1\/g\/([^/]+)\/overview\.svg$/, form: CARD_FORM, event: "overview" },
 ] as const;
+
+/**
+ * 図の中の切り替えのリンク先の経路 (ADR-0031)。**廃止した `overview.svg` からは `card.svg` へ向ける**
+ * (`overview.svg` はカードの既定を返すだけの経路で、本文も `card.svg` と同じにしておく)
+ */
+const linkPathOf = (pathname: string) => pathname.replace(/\/overview\.svg$/, "/card.svg");
 
 /** 日ごとの集計値。**草の URL からは導けない鍵を並べる** (ADR-0020)。 */
 const GRAPH_DATA_PATH = /^\/v1\/g\/([^/]+)\/([^/]+)\.json$/;
@@ -185,7 +191,10 @@ export default {
         continue;
       }
       if (id === DEMO_PUBLIC_ID) {
-        return grassResponse(request, renderDemoGrass(url.searchParams, route.form));
+        return grassResponse(
+          request,
+          renderDemoGrass(url.searchParams, route.form, linkPathOf(url.pathname)),
+        );
       }
       // 形の違う publicId は D1 を引かずに 404
       if (!isValidPublicId(id)) {
@@ -201,6 +210,7 @@ export default {
             label: parseLabel(url.searchParams),
             user: parseUser(url.searchParams),
             gyazo: parseIcon(url.searchParams),
+            spanLinks: spanLinks(linkPathOf(url.pathname), url.searchParams, route.form),
           },
           Date.now(),
           (project, user, gyazo) =>
@@ -269,7 +279,7 @@ function accountDeps(env: Env): AccountDeps {
  * 図のデモ (ADR-0024・0026)。右端は `DEMO_TODAY` で、`year` が過去ならその年の 12/31 (記録の無い期間として空の図が出る)。
  * 名前は既定でデモの名前を描き、アイコンは固定の画像を埋め込む (外へ取りに行かない)。
  */
-function renderDemoGrass(search: URLSearchParams, defaults: GrassForm): string {
+function renderDemoGrass(search: URLSearchParams, defaults: GrassForm, pathname: string): string {
   const params = parseGrassParams(search, defaults);
   const days = demoCardDays();
   const slots = slotPopulation(days);
@@ -291,6 +301,7 @@ function renderDemoGrass(search: URLSearchParams, defaults: GrassForm): string {
     label: parseLabel(search) ?? DEMO_CARD_LABEL,
     user: parseUser(search) ?? DEMO_CARD_USER,
     icon: DEMO_ICON,
+    spanLinks: spanLinks(pathname, search, defaults),
   });
 }
 

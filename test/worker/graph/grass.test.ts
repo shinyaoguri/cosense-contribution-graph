@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromEpochDay, toEpochDay, weekdayOf } from "../../../src/shared/epoch-day.ts";
-import { CARD_FORM, GRASS_SIZES, SPAN_WEEKS } from "../../../src/shared/grass.ts";
+import { CARD_FORM, CELLS, GRASS_SIZES, SPAN_WEEKS, SPANS } from "../../../src/shared/grass.ts";
 import { DISTRIBUTION_URL } from "../../../src/shared/links.ts";
 import { MAX_USER_NAME_LENGTH } from "../../../src/shared/project-name.ts";
 import { balanceOf } from "../../../src/worker/graph/balance.ts";
@@ -444,6 +444,71 @@ describe("ヘルプのアイコン (ADR-0027)", () => {
     expect([ja.label, en.label]).toEqual(["cosense-grass について", "About cosense-grass"]);
     expect(en.stroke).not.toBe(ja.stroke);
     expect(en.href).toBe(ja.href);
+  });
+});
+
+describe("期間の切り替え (ADR-0031)", () => {
+  const LINKS = {
+    half: "/v1/g/x.svg?span=half&cell=slot",
+    year: "/v1/g/x.svg?span=year&cell=slot",
+  };
+
+  it("リンク先が無ければ描かない (説明の図など)", () => {
+    expect(layoutGrass(input()).spanSwitch).toBeUndefined();
+  });
+
+  it("**今の期間は濃く押せず、もう一方だけが淡いリンク**", () => {
+    for (const span of SPANS) {
+      const sw = layoutGrass(input({ form: { span, cell: "slot" }, spanLinks: LINKS })).spanSwitch;
+      const [half, year] = sw?.items ?? [];
+      const [current, other] = span === "half" ? [half, year] : [year, half];
+      expect(current?.href, span).toBeUndefined();
+      expect(current?.fill).toBe("#24292f");
+      expect(other?.href).toBe(LINKS[span === "half" ? "year" : "half"]);
+      expect(other?.fill).toBe("#afb8c1");
+      expect(other?.hit).toBeDefined();
+    }
+  });
+
+  it("**どの形でも「計」の列の右端にそろえ、月ラベルより上に収める** (日本語・英語)", () => {
+    for (const span of SPANS) {
+      for (const cell of CELLS) {
+        for (const lang of ["ja", "en"] as const) {
+          const form = { span, cell };
+          const g = geometryFor(form);
+          const layout = layoutGrass(input({ form, lang, spanLinks: LINKS }));
+          const sw = layout.spanSwitch;
+          const label = `${span} ${cell} ${lang}`;
+          expect(sw?.items[1]?.x, label).toBeCloseTo(g.sumRight, 1);
+          // 押せる範囲も外寸の中
+          for (const item of sw?.items ?? []) {
+            if (item.hit !== undefined) {
+              expect(item.hit.y, label).toBeGreaterThanOrEqual(0);
+              expect(item.hit.x + item.hit.width, label).toBeLessThanOrEqual(g.width);
+            }
+          }
+          // 月ラベル (10px) の上端より上にベースラインがある
+          const monthBaseline = Math.min(
+            ...layout.labels.filter((l) => l.y < g.originY).map((l) => l.y),
+          );
+          expect(sw?.y ?? Infinity, label).toBeLessThan(monthBaseline - 10);
+          // 左の項目は区切りより左、区切りは右の項目の文字より左
+          const leftItem = sw?.items[0];
+          const yearWidth = estimateWidth(sw?.items[1]?.text ?? "", 10);
+          expect(leftItem?.x ?? Infinity, label).toBeLessThan(sw?.separator.x ?? 0);
+          expect(sw?.separator.x ?? Infinity, label).toBeLessThan(g.sumRight - yearWidth);
+        }
+      }
+    }
+  });
+
+  it("文言と `<title>` は lang で変える", () => {
+    const ja = layoutGrass(input({ spanLinks: LINKS })).spanSwitch;
+    const en = layoutGrass(input({ lang: "en", spanLinks: LINKS })).spanSwitch;
+    expect(ja?.items.map((i) => i.text)).toEqual(["半年", "1年"]);
+    expect(en?.items.map((i) => i.text)).toEqual(["Half", "Year"]);
+    expect(ja?.items[1]?.title).toBe("直近 1 年で表示");
+    expect(en?.items[1]?.title).toBe("Show the last year");
   });
 });
 

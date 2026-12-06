@@ -82,6 +82,8 @@ export type GrassInput = {
   readonly icon?: string;
   /** 合算 (`ph = '*'`) か。プロジェクト名の代わりに合算の印を描き、アイコンは入れない */
   readonly total?: boolean;
+  /** 期間の切り替えのリンク先 (ADR-0031)。無ければ切り替えを描かない (説明の図など) */
+  readonly spanLinks?: Readonly<Record<Span, string>>;
 };
 
 /** 角の丸めの形。上のマスは上の角だけ、下のマスは下の角だけ、1 日 1 マスと点線の枠は四隅を丸める */
@@ -183,6 +185,33 @@ export type GrassLayout = {
   };
   /** ヘルプのアイコン。名前の行の高さで「計」の列の真下 (ADR-0027) */
   readonly help: GrassHelp;
+  /** 右上の期間の切り替え (ADR-0031)。リンク先が渡されたときだけ */
+  readonly spanSwitch?: GrassSwitch;
+};
+
+/** 切り替えの 1 項目。今の形は `href` が無く (押せない)、濃く太く描く */
+type SwitchItem = {
+  /** 右端 (`text-anchor="end"`) */
+  readonly x: number;
+  readonly text: string;
+  readonly fill: string;
+  readonly href?: string;
+  readonly title?: string;
+  /** 押せる範囲 (透明な四角) */
+  readonly hit?: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+};
+
+/** 右上の切り替え。`半年 | 1年` のように、淡い区切りの左右に項目を置く */
+type GrassSwitch = {
+  readonly y: number;
+  readonly size: number;
+  readonly items: readonly SwitchItem[];
+  readonly separator: { readonly x: number; readonly text: string; readonly fill: string };
 };
 
 /** 線だけの丸に、点と棒の `i`。`hit` は押せる範囲 (透明な四角) の一辺 */
@@ -401,6 +430,17 @@ const HELP_HIT = 18;
 const ASCII_EM = 0.58;
 const WIDE_EM = 1.05;
 
+// 右上の切り替え (ADR-0031)
+/** ベースライン。月ラベル (草の上端の 11px 上) より上の余白に置く */
+const SWITCH_Y = 16;
+const SWITCH_SIZE = 10;
+/** 項目と区切りの `|` の間 */
+const SWITCH_GAP = 7;
+/** 押せる範囲を文字の外へ広げる幅と、文字の上下に取る高さ */
+const SWITCH_HIT_PAD = 3;
+const SWITCH_HIT_HEIGHT = 19;
+const SWITCH_HIT_ASCENT = 13;
+
 // ---- 色 ----
 
 /** 空きマスの灰色。朝 → 昼 → 夜 の順に少しずつ濃くする (時間帯の凡例の代わり) */
@@ -441,6 +481,8 @@ type Strings = {
   readonly axes: readonly [string, string, string, string];
   /** ヘルプのアイコンの `<title>` */
   readonly help: string;
+  /** 期間の切り替えの文言と `<title>` */
+  readonly spans: Record<Span, { readonly label: string; readonly title: string }>;
 };
 
 /** 英語は Worker のトップ (`site.ts`) の表記 (Create / Grow / Engage / Read) に合わせる */
@@ -451,6 +493,10 @@ const STRINGS: Record<Lang, Strings> = {
     sum: "計",
     axes: ["作る", "育てる", "関わる", "読む"],
     help: "cosense-grass について",
+    spans: {
+      half: { label: "半年", title: "直近 26 週で表示" },
+      year: { label: "1年", title: "直近 1 年で表示" },
+    },
   },
   en: {
     weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
@@ -458,6 +504,10 @@ const STRINGS: Record<Lang, Strings> = {
     sum: "Sum",
     axes: ["Create", "Grow", "Engage", "Read"],
     help: "About cosense-grass",
+    spans: {
+      half: { label: "Half", title: "Show the last 26 weeks" },
+      year: { label: "Year", title: "Show the last year" },
+    },
   },
 };
 
@@ -937,9 +987,57 @@ function layoutHelp(input: GrassInput, g: Geometry, strings: Strings): GrassHelp
   };
 }
 
+/**
+ * 右上の期間の切り替え (ADR-0031)。**「計」の列の右端にそろえて右から置く** (`text-anchor="end"`)。
+ * 文字幅は見積もりなので、右寄せにして区切りの `|` を実際の幅に近い位置へ置く。今の期間は濃く、もう一方は淡いリンク
+ */
+function layoutSpanSwitch(
+  input: GrassInput,
+  g: Geometry,
+  strings: Strings,
+  span: Span,
+): GrassSwitch | undefined {
+  const links = input.spanLinks;
+  if (links === undefined) {
+    return undefined;
+  }
+  const { theme } = input;
+  const right = round(g.sumRight);
+  const yearWidth = estimateWidth(strings.spans.year.label, SWITCH_SIZE);
+  const separatorX = round(right - yearWidth - SWITCH_GAP);
+  const item = (key: Span, x: number): SwitchItem => {
+    const { label, title } = strings.spans[key];
+    if (key === span) {
+      return { x, text: label, fill: STRONG[theme] };
+    }
+    const width = estimateWidth(label, SWITCH_SIZE);
+    return {
+      x,
+      text: label,
+      fill: FAINT[theme],
+      href: links[key],
+      title,
+      hit: {
+        x: round(x - width - SWITCH_HIT_PAD),
+        y: SWITCH_Y - SWITCH_HIT_ASCENT,
+        width: round(width + SWITCH_HIT_PAD * 2),
+        height: SWITCH_HIT_HEIGHT,
+      },
+    };
+  };
+  return {
+    y: SWITCH_Y,
+    size: SWITCH_SIZE,
+    items: [item("half", round(separatorX - SWITCH_GAP)), item("year", right)],
+    separator: { x: separatorX, text: "|", fill: FAINT[theme] },
+  };
+}
+
 export function layoutGrass(input: GrassInput): GrassLayout {
-  const g = geometryFor(input.form ?? CARD_FORM);
+  const form = input.form ?? CARD_FORM;
+  const g = geometryFor(form);
   const strings = STRINGS[input.lang];
+  const spanSwitch = layoutSpanSwitch(input, g, strings, form.span);
   const { grid, sums } = layoutGrid(input, g);
   return {
     // width / height / viewBox の 3 つを必ず出す。欠けると Cosense でサイズが崩れる (design §8)
@@ -956,5 +1054,6 @@ export function layoutGrass(input: GrassInput): GrassLayout {
     axis: layoutAxis(input, g),
     name: layoutName(input, g),
     help: layoutHelp(input, g, strings),
+    ...(spanSwitch === undefined ? {} : { spanSwitch }),
   };
 }
