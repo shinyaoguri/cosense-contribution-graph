@@ -24,7 +24,10 @@ import {
   pointerText,
   RETRY_WAITS_MS,
   SCRIPT_TITLE,
+  type StrayState,
+  strayStates,
   withRetries,
+  worktreePaths,
   worktreeProblems,
 } from "../../scripts/paste-distribution.ts";
 
@@ -423,6 +426,67 @@ describe("worktreeProblems (#138)", () => {
 
   it("**両方なら両方を出す**", () => {
     expect(worktreeProblems({ head: older, originMain: main, dirty: true })).toHaveLength(2);
+  });
+});
+
+describe("worktreePaths (#214)", () => {
+  it("**`git worktree list --porcelain` の worktree 行だけを取り出す** (prunable や detached の行も含む)", () => {
+    const porcelain = [
+      "worktree /repo",
+      "HEAD 0b2ebe1",
+      "branch refs/heads/main",
+      "",
+      "worktree /repo/.claude/worktrees/a b",
+      "HEAD 0b2ebe1",
+      "detached",
+      "prunable gitdir file points to non-existent location",
+      "",
+    ].join("\n");
+
+    expect(worktreePaths(porcelain)).toEqual(["/repo", "/repo/.claude/worktrees/a b"]);
+  });
+});
+
+describe("strayStates (#214)", () => {
+  const stray = (page: string): StrayState => ({
+    worktree: "/repo/.claude/worktrees/other",
+    path: `/repo/.claude/worktrees/other/dist/paste-${page}.state.json`,
+    page,
+    modified: new Date("2026-09-29T10:00:00Z"),
+  });
+
+  it("**ほかの worktree に記録が無ければ何も言わない**", () => {
+    expect(strayStates([], "b-0123456789ab")).toEqual({ blocking: [], notices: [] });
+  });
+
+  it("**これから貼るページの記録があれば止める** — こちらでは続きから再開できない", () => {
+    const { blocking, notices } = strayStates([stray("v1")], "v1");
+
+    expect(notices).toEqual([]);
+    expect(blocking).toHaveLength(1);
+    // どこで再開すればよいか (worktree・記録のパス・日時) が分かる
+    expect(blocking[0]).toContain("/repo/.claude/worktrees/other/dist/paste-v1.state.json");
+    expect(blocking[0]).toContain("2026-09-29T10:00:00.000Z");
+    expect(blocking[0]).toContain("続きから再開");
+  });
+
+  it("**別のページの記録なら知らせるだけで止めない** — 古い残骸 1 つで配布が止まらない", () => {
+    const { blocking, notices } = strayStates([stray("b-aaaaaaaaaaaa")], "b-0123456789ab");
+
+    expect(blocking).toEqual([]);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain("b-aaaaaaaaaaaa");
+    expect(notices[0]).toContain("/repo/.claude/worktrees/other");
+  });
+
+  it("**混ざっていれば、同じページだけを止める側に分ける**", () => {
+    const { blocking, notices } = strayStates(
+      [stray("b-aaaaaaaaaaaa"), stray("v1"), stray("b-bbbbbbbbbbbb")],
+      "v1",
+    );
+
+    expect(blocking).toHaveLength(1);
+    expect(notices).toHaveLength(2);
   });
 });
 
