@@ -28,7 +28,13 @@ export const COSENSE_ORIGIN = "https://scrapbox.io";
 export const WATCH_PROJECT = "cosense-grass";
 export const WATCH_PAGE = "v1";
 
-export const DEFAULT_WORKER_ORIGIN = "https://grass.soui.dev";
+/**
+ * 健康値を読む Worker。**独自ドメインではなく `workers.dev` から読む** (#257)。
+ * `grass.soui.dev` は GitHub Actions のランナーからだと 403 を返し (手元からは 200)、
+ * 稼働した 2026-11-29 から毎日 `health` が ng になっていた。Worker は `/v1/health.json` で 403 を返さないので、
+ * 独自ドメインのゾーンの守りがランナーの IP を止めていると見ている。同じ Worker の別名なので判定は変わらない
+ */
+export const DEFAULT_WORKER_ORIGIN = "https://cosense-grass.soui.workers.dev";
 
 /** Cron は 1 日 1 回。2 回続けて落ちたら知らせる */
 export const HEALTH_STALE_MS = 48 * 3_600_000;
