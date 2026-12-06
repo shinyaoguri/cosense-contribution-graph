@@ -73,7 +73,7 @@ export type GrassOptions = GrassParams & {
   readonly user?: string;
   /** アイコンの Gyazo の画像 ID (`?i=`。ADR-0028)。UserScript が渡す。同上 (保存しない) */
   readonly gyazo?: string;
-  /** 右上の切り替えのリンク先 (ADR-0031)。`params.ts` の `formLinks` */
+  /** 右下の切り替えのリンク先 (ADR-0031)。`params.ts` の `formLinks` */
   readonly formLinks?: FormLinks;
 };
 

@@ -106,7 +106,7 @@ function toSvg(layout: GrassLayout): string {
     `<rect x="${n(help.cx - 0.6)}" y="${n(help.cy - 0.9)}" width="1.2" height="3.7" rx="0.6" fill="${help.stroke}"/>` +
     "</a></g>";
 
-  // 右上の切り替え (ADR-0031)。**`<img>` の間は押せず、画像そのものを開いたときに効く** (ヘルプと同じ)。
+  // 右下の切り替え (ADR-0031)。**`<img>` の間は押せず、画像そのものを開いたときに効く** (ヘルプと同じ)。
   // 今の形はリンクにしない。マスの組と期間の組を 1 つの g に描く
   type Switch = NonNullable<typeof layout.switches>[number];
   const switchItem = (sw: Switch, item: Switch["items"][number]) => {
