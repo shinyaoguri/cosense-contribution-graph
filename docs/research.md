@@ -95,6 +95,11 @@ UserScript から scrapbox.io 自身へ WebSocket を開くのは CSP の範囲�
 
 **ログインが要る仕様 (`window.scrapbox` のイベント、commit の ack) はこの見張りでは見えない。** それが壊れたときは、Worker の `/v1/health.json` (日ごとの送り手の数) が 0 になることで気付く。
 
+**GitHub Actions のランナーから `https://grass.soui.dev/v1/health.json` を読むと 403 になる** (2026-11-29〜12-05 の毎日の実行、#257)。
+同じ時期に手元からは 200 で、UA を `node` / `undici` / 空にしても 200 (2026-12-06)。Worker はこの経路で 403 を返さないので、
+独自ドメインのゾーンの守りがランナーの IP を止めていると見ている (Cloudflare のダッシュボードでは確かめていない)。
+見張りは同じ Worker の `cosense-grass.soui.workers.dev` から読む。
+
 ### 画像リクエストの仕様上の制約
 
 - 画像は `keepalive` を持てない。ページ破棄時に
