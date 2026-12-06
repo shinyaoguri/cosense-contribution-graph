@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CARD_FORM, GRAPH_FORM } from "../../src/shared/grass.ts";
-import { parseGrassParams, parseIcon } from "../../src/worker/params.ts";
+import { parseGrassParams, parseIcon, spanLinks } from "../../src/worker/params.ts";
 
 const parse = (query: string, defaults = CARD_FORM) =>
   parseGrassParams(new URLSearchParams(query), defaults);
@@ -73,5 +73,39 @@ describe("parseIcon (ADR-0028)", () => {
     ]) {
       expect(parseIcon(new URLSearchParams({ i: raw })), raw).toBeUndefined();
     }
+  });
+});
+
+describe("spanLinks (ADR-0031)", () => {
+  const links = (query: string, defaults = CARD_FORM, path = "/v1/g/abc/card.svg") =>
+    spanLinks(path, new URLSearchParams(query), defaults);
+
+  it("同じ経路に span と今の cell を明示する (経路ごとに既定が違う)", () => {
+    expect(links("")).toEqual({
+      half: "/v1/g/abc/card.svg?span=half&cell=slot",
+      year: "/v1/g/abc/card.svg?span=year&cell=slot",
+    });
+    expect(links("", GRAPH_FORM, "/v1/g/abc.svg").half).toBe("/v1/g/abc.svg?span=half&cell=day");
+  });
+
+  it("**名前・アイコンと、既定でない描画のパラメータを引き継ぐ**", () => {
+    const { year } = links(
+      "l=my-proj&u=taro&i=0123456789abcdef0123456789abcdef&theme=dark&mode=write&lang=en&cell=day",
+    );
+    expect(year).toBe(
+      "/v1/g/abc/card.svg?l=my-proj&u=taro&i=0123456789abcdef0123456789abcdef&span=year&cell=day&theme=dark&mode=write&lang=en",
+    );
+  });
+
+  it("**未知のキーと形の外れた値は載せない** (入力をそのまま反射しない)", () => {
+    const { half } = links("evil=1&theme=light&palette=nope&lang=fr&l=%3Cbad%3E&span=month");
+    expect(half).toBe("/v1/g/abc/card.svg?span=half&cell=slot");
+  });
+
+  it("**year は 1 年へのリンクにだけ引き継ぎ、半年へ行くときは外す**", () => {
+    expect(links("year=2025&cell=day")).toEqual({
+      half: "/v1/g/abc/card.svg?span=half&cell=day",
+      year: "/v1/g/abc/card.svg?span=year&cell=day&year=2025",
+    });
   });
 });

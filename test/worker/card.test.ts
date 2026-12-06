@@ -202,6 +202,45 @@ describe("GET /v1/g/demo/card.svg", () => {
   });
 });
 
+describe("図の中の期間の切り替え (ADR-0031)", () => {
+  it("**どの形にも右上に切り替えを描き、今でない期間だけを同じ経路へリンクする**", async () => {
+    for (const span of SPANS) {
+      for (const cell of CELLS) {
+        const svg = await (await SELF.fetch(`${DEMO_URL}?span=${span}&cell=${cell}`)).text();
+        const other = span === "half" ? "year" : "half";
+        const part = svg.match(/<g data-part="span".*?<\/g>/s)?.[0] ?? "";
+        const hrefs = [...part.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
+        expect(hrefs, `${span} ${cell}`).toEqual([
+          `/v1/g/demo/card.svg?span=${other}&amp;cell=${cell}`,
+        ]);
+      }
+    }
+  });
+
+  it("草の経路 (`{publicId}.svg`) では草の経路へリンクする", async () => {
+    const svg = await (await SELF.fetch("https://example.com/v1/g/demo.svg")).text();
+    expect(svg).toContain('<a href="/v1/g/demo.svg?span=half&amp;cell=day">');
+  });
+
+  it("**クエリの名前は URL のエンコードと XML のエスケープを通して載せる**", async () => {
+    const attack = encodeURIComponent('"><script>&');
+    const svg = await (await SELF.fetch(`${DEMO_URL}?u=${attack}&x=${attack}`)).text();
+    expect(svg).toContain(
+      '<a href="/v1/g/demo/card.svg?u=%22%3E%3Cscript%3E%26&amp;span=year&amp;cell=slot">',
+    );
+    expect(svg).not.toContain("<script");
+  });
+
+  it("保存した記録から描く図にも出す", async () => {
+    const uid = randomUid();
+    const publicId = await store(uid, PH_ALL, [[TODAY, 30, 10, 0, 0, null]]);
+    const svg = await (
+      await SELF.fetch(`https://example.com/v1/g/${publicId}.svg?theme=dark`)
+    ).text();
+    expect(svg).toContain(`<a href="/v1/g/${publicId}.svg?span=half&amp;cell=day&amp;theme=dark">`);
+  });
+});
+
 describe("renderStoredGrass", () => {
   it("**表示範囲の行と `*` の母集団から描く。区間が NULL の日は内訳なし**", async () => {
     const uid = randomUid();
