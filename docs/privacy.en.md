@@ -97,6 +97,7 @@ Each day can be drawn as one cell or as three cells for the morning (9:00–13:0
 Anyone you give this URL to can see **daily minutes written, minutes read, pages edited, pages newly created,
 minutes written on pages you newly created and on pages created by others, links created,
 and minutes written and read in the morning (9:00–13:00), afternoon (13:00–18:00), and night (18:00 to 9:00 the next day).** **The graph links to this URL in its lower right, so anyone you give a graph URL to can also reach these numbers** (including graph URLs you gave earlier).
+Page counts, link counts, and minutes written on pages you newly created and on pages created by others are the largest value counted on any one of your devices. If you use several devices, they may be lower than the actual numbers.
 This URL is also derived one-way from the user identifier, and third parties cannot guess or compute it.
 We instruct search engines not to index it.
 
