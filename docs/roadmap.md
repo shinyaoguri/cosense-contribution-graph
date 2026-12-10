@@ -741,6 +741,9 @@ GCP プロジェクトの Owner のアカウントで TXT を**追加**して確
 再審査は、キャッシュした判定を避けるため少し時間を置いてから出す。それでも同じなら、審査のメールへの返信か
 Google Cloud のサポートで人の確認を頼む。
 
+**本番公開は済んだ** (持ち主が 2026-12-10 に確認、Issue #141)。Publishing status は In production で、brand verification も通っている。
+テストユーザーに入れていない人もサインインできる。
+
 ---
 
 ## 段階 5 — センサーとビットマップ
@@ -808,6 +811,9 @@ PR の順。
 **`cosense-grass:daily` は 1.0.0 までの持ちもので、いまは `sweep` が消す** (草を描くのが Worker だけに
 なったため。ADR-0019、Issue #110)。この完了条件の「日次集計」は `bits` から数えた値を指す。
 
+**段階 5 は完了** (2026-12-10、Issue #49)。センサーは 2026-09-14 から持ち主の日常の利用で動き続けていて、
+記録が実感と合っていることを持ち主が確かめた。
+
 ---
 
 ## 段階 6 — 接続
@@ -844,6 +850,10 @@ PR の順。
 - 書き込み量が予算に収まっていること
 
 この週のデータが段階 7 の入力になる。
+
+**段階 6 は完了** (2026-12-10、Issue #67)。送信は 2026-09-15 から 3 か月近く動き、持ち主が複数の端末・プロジェクトで
+合算の草が実感と合っていることを確かめた。持ち主のほかにも利用者がいる (`/v1/health.json` では 2026-11-17 以降、毎日 4〜16 人が送っている)。
+**手順 8 の D1 の rows written は数字を記録していない。** 書き込み量を見積もりと突き合わせるのは段階 7 の入力を揃えるときに行う。
 
 ---
 
@@ -1063,7 +1073,7 @@ UserScript が各プロジェクトのプロフィールページにその図を
 | 段階 3 | D1 データベース | **CI の deploy ジョブが無ければ作る** (ADR-0014 決定 9)。CI 用トークンに **Account > D1 > Edit** が要る。作った後に `database_id` を `wrangler.jsonc` に固定する |
 | 段階 4 | **独自ドメイン** | **用意済み (2026-09-14、`grass.soui.dev`)。** ダッシュボードの Custom Domain で付け、`wrangler.jsonc` に `routes` を書かない (ADR-0014 決定 10)。`workers.dev` では zone の WAF が効かず、レートリミットがかけられない |
 | (同上) | **`WORKER_SECRET` は変えられない** | uid の導出鍵。**変えると全利用者の識別子が変わり、失うと再計算できない。必ずバックアップ** |
-| 段階 4 | Google Cloud の OAuth クライアント | **用意済み (2026-09-14)。** ID は `wrangler.jsonc` の `vars`、secret は `production` の Environment secrets (`GOOGLE_CLIENT_SECRET`)。リダイレクト URI は `https://grass.soui.dev/auth/callback`。**同意画面はテスト中で、ブランディングは未設定。** 本番公開の値と手順は段階 4 の「同意画面の本番公開」(Issue #141)。リポジトリ側の準備は済んでいて、コンソールの操作が残る。`openid` スコープのみなら審査は不要 |
+| 段階 4 | Google Cloud の OAuth クライアント | **用意済み (2026-09-14)。** ID は `wrangler.jsonc` の `vars`、secret は `production` の Environment secrets (`GOOGLE_CLIENT_SECRET`)。リダイレクト URI は `https://grass.soui.dev/auth/callback`。**同意画面は In production で、brand verification も通った** (2026-12-10 に確認、Issue #141)。入れた値と手順は段階 4 の「同意画面の本番公開」。`openid` スコープのみなので審査は不要 |
 | 段階 4 | プライバシーポリシーの公開先 | **用意済み (2026-09-15、`https://grass.soui.dev/privacy`)。** `docs/privacy.md` を正本のまま配信する (ADR-0018)。Google API Services User Data Policy に従う旨を足した (2026-09-24、Issue #141) |
 | 段階 5 | **Cosense の配布用公開プロジェクト** | **用意済み (2026-09-14、[`/cosense-grass`](https://scrapbox.io/cosense-grass/))。`v1` を公開した (2026-09-15)。** ページは `v1`… (リリース版) で、**固定の開発版ページ `dev` は持たない** (ADR-0005 の 2026-11-29 の改訂。検証は使い捨てのページに貼る)。**検証した版と配る版は同じバンドル** (2026-09-15、Issue #95)。貼るのは手元の `cosense` CLI で、CI では自動化しない (ADR-0013 決定 3 の改訂)。メンバーは持ち主だけ |
 | 公開時 | Bot Fight Mode を OFF | JS 実行を要求するチャレンジは画像ビーコンを静かに壊す |
