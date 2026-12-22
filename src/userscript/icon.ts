@@ -7,10 +7,11 @@
  *
  * - 取れるのは Gyazo のアイコンだけ。Cosense のファイル (`scrapbox.io/files/…`) や外部 URL は渡さず、Worker は従来どおり `/icon` を引く
  *   (2026-10-08 の実測では、非公開プロジェクトの `image` は 6 件とも Gyazo だった)
- * - **`/api/pages/<project>/<user>` を引く。** 同一オリジンで認証付き (`connect-src 'self'`。research §1)。
+ * - **`/api/pages/v2/<project>/<user>` を引く。** 同一オリジンで認証付き (`connect-src 'self'`。research §1)。
  *   ページに貼る行は、すでに読んだプロフィールページの `image` を使うので引かない (`page-insert.ts`)
  */
 import { isValidGyazoId } from "../shared/gyazo-id.ts";
+import { pagePath } from "./sensor.ts";
 
 /** ページの `image` に現れる Gyazo の URL の形 (`/raw`・元の URL・`i.gyazo.com/<id>.png`)。**https で、ホストは Gyazo だけ** */
 const GYAZO_IMAGE = /^https:\/\/(?:i\.)?gyazo\.com\/([0-9a-f]{32})(?=[/.?#]|$)/;
@@ -46,9 +47,7 @@ export function createIconResolver(deps: IconResolverDependencies): IconResolver
 
   const lookUp = async (project: string, user: string): Promise<string | undefined> => {
     try {
-      const body = await deps.fetchText(
-        `/api/pages/${encodeURIComponent(project)}/${encodeURIComponent(user)}`,
-      );
+      const body = await deps.fetchText(pagePath(project, user));
       const json: unknown = body === undefined ? undefined : JSON.parse(body);
       if (typeof json !== "object" || json === null || Array.isArray(json)) {
         return undefined;

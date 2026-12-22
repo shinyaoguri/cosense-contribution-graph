@@ -417,12 +417,12 @@ async function harness(
       }
       if (path === "/api/users/me") return JSON.stringify({ id: USER_ID, name: "alice" });
       if (path === `/api/projects/${project}`) return JSON.stringify({ id: PROJECT_ID });
-      if (path === `/api/pages/${project}/alice`) {
+      if (path === `/api/pages/v2/${project}/alice`) {
         const body = state.pages[Math.min(pageReads, state.pages.length - 1)];
         pageReads++;
         return body;
       }
-      if (path === `/api/pages/${project}/${ROSTER_TITLE}`) {
+      if (path === `/api/pages/v2/${project}/${ROSTER_TITLE}`) {
         const body = state.rosterPages[Math.min(rosterReads, state.rosterPages.length - 1)];
         rosterReads++;
         return body;
@@ -475,10 +475,10 @@ describe("createPageInserter — ensure (プロフィールページ)", () => {
     });
     expect(t.locks).toEqual(["cosense-grass:profile:p", "cosense-grass:roster:p"]);
     expect(t.fetched).toEqual([
-      "/api/pages/p/alice",
+      "/api/pages/v2/p/alice",
       "/api/users/me",
       "/api/projects/p",
-      "/api/pages/p/cosense-grass",
+      "/api/pages/v2/p/cosense-grass",
     ]);
     expect(t.logs).toEqual(["プロフィールページにカードの図を貼りました"]);
     expect(t.warnings).toEqual([]);
@@ -500,10 +500,10 @@ describe("createPageInserter — ensure (プロフィールページ)", () => {
       });
       expect(cardLine(t.publicId, names)).toContain(`&i=${GYAZO}]`);
       expect(t.fetched).toEqual([
-        "/api/pages/p/alice",
+        "/api/pages/v2/p/alice",
         "/api/users/me",
         "/api/projects/p",
-        "/api/pages/p/cosense-grass",
+        "/api/pages/v2/p/cosense-grass",
       ]);
     });
 
@@ -563,7 +563,7 @@ describe("createPageInserter — ensure (プロフィールページ)", () => {
 
     expect((await t.card.ensure("p")).profile).toBe("present");
 
-    expect(t.fetched).toEqual(["/api/pages/p/alice", "/api/pages/p/cosense-grass"]);
+    expect(t.fetched).toEqual(["/api/pages/v2/p/alice", "/api/pages/v2/p/cosense-grass"]);
     expect(t.commits).toEqual([]);
   });
 
@@ -641,7 +641,7 @@ describe("createPageInserter — ensure (プロフィールページ)", () => {
     expect((await t.card.ensure("p")).profile).toBe("present");
 
     expect(t.commits).toHaveLength(1);
-    expect(t.fetched.filter((path) => path === "/api/pages/p/alice")).toHaveLength(2);
+    expect(t.fetched.filter((path) => path === "/api/pages/v2/p/alice")).toHaveLength(2);
   });
 
   it("**NotFastForward なら読み直した版を親にして送り直す**", async () => {
@@ -714,7 +714,7 @@ describe("createPageInserter — ensure (プロフィールページ)", () => {
         },
         userName: () => "alice",
         fetchText: async (path) =>
-          path === "/api/pages/p/alice"
+          path === "/api/pages/v2/p/alice"
             ? JSON.stringify({ ...pageOf(PROFILE), lines: linesOf(PROFILE) })
             : path === unreadable
               ? '{"isGuest":true}'
@@ -814,7 +814,7 @@ describe("createPageInserter — ensure (プロジェクト全員のページ。
 
     expect(t.commits).toHaveLength(1);
     expect(t.commits[0]?.pageId).toBe("page-1");
-    expect(t.fetched).toContain("/api/pages/p/cosense-grass");
+    expect(t.fetched).toContain("/api/pages/v2/p/cosense-grass");
   });
 
   it("**ページがあれば末尾に 1 行足す** (ほかのメンバーの行は触らない)", async () => {

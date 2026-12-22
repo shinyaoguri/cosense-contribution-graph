@@ -89,7 +89,7 @@ UserScript から scrapbox.io 自身へ WebSocket を開くのは CSP の範囲�
 | `wss://scrapbox.io/socket.io/?EIO=4&transport=websocket` | 約 0.7 秒で `0{"sid":…,"upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}`。**Origin ヘッダを付けなくても開く** |
 | 続けて `40{"protocolVersion":2}` を送る | **`44{"message":"You are not logged in yet."}`** (CONNECT_ERROR)。ログイン済みなら `40{"sid":…}` (上の表) |
 | `/api/users/me` | 200 `{"isGuest":true}` |
-| `/api/pages/v2/cosense-grass/v1`・`/api/pages/cosense-grass/v1` | どちらも `id`・`user.id`・`created`・`commitId`・`lines` を含む |
+| `/api/pages/v2/cosense-grass/v1`・`/api/pages/cosense-grass/v1` (**後者は 2026-12-18 頃から 404**。§4、#275) | どちらも `id`・`user.id`・`created`・`commitId`・`lines` を含む |
 | `/api/projects/cosense-grass` | `id` を含む |
 | 本体のバンドル `/assets/index.js` | 約 1.4MB で、**分割されていて `lines:changed`・`addMenu`・`protocolVersion` の文字列を含まない**。中身の文字列で仕様の変化は追えない。`Last-Modified` は 2026-11-28 17:19:58 GMT で、ほぼ毎日変わるので判定に使わず参考に出すだけ |
 
@@ -764,8 +764,10 @@ SVG を URL で直接開くとドキュメントとして描画されるので�
 
 - **`created` / `updated` は秒。** ミリ秒が必要なら 1000 倍する
 - `lines[]` の各要素に `userId` / `created` / `updated` がある
-- 未ドキュメントの `/api/pages/v2/:project/:title` もあり、`relatedPages` を含まないので軽い。
-  変更リスクは v1 より高いと見るべき
+- **2026-12-22 に、版なしのこのパスは全プロジェクトで 404 `{"name":"NotFoundError","message":"Page not found."}` を返すようになっていた** (#275)。
+  未認証で 3 つの公開プロジェクトを確かめた。止まったのは 2026-12-18 頃。**ページの JSON は `/api/pages/v2/:project/:title` で読む。**
+  `/text`・`/icon`・一覧 (`/api/pages/:project`) は変わらず 200
+- `/api/pages/v2/:project/:title` は `relatedPages` を含まない。`id`・`commitId`・`persistent`・`image`・`descriptions`・`lines` は版なしと同じ形で返る (2026-12-22)
 
 #### `/api/pages/:project/:title/icon` (2026-10-07、Issue #208)
 

@@ -38,7 +38,7 @@
 import type { CommitResult } from "./cosense-socket.ts";
 import { gyazoIdOf } from "./icon.ts";
 import type { DeviceStore } from "./keys.ts";
-import { DISTRIBUTION_PATH, ME_PATH } from "./sensor.ts";
+import { DISTRIBUTION_PATH, ME_PATH, pagePath } from "./sensor.ts";
 import { cardLine, cardUrl, graphIds } from "./worker-origin.ts";
 
 /** 読み直して確かめ直す回数の上限 (ADR-0025 決定 5) */
@@ -47,10 +47,10 @@ export const MAX_ATTEMPTS = 3;
 /** ページの末尾に足すときの `_insert` の値 */
 export const END = "_end";
 
-/** ページの 1 行。REST `/api/pages/:project/:title` の `lines[]` のうち使うもの */
+/** ページの 1 行。REST `/api/pages/v2/:project/:title` の `lines[]` のうち使うもの */
 export type PageLine = { readonly id: string; readonly text: string };
 
-/** REST `/api/pages/:project/:title` のうち使うもの (research §4) */
+/** REST `/api/pages/v2/:project/:title` のうち使うもの (research §4) */
 export type ProfilePage = {
   readonly id: string;
   /** 最新の commit。commit の `parentId` にする */
@@ -104,12 +104,11 @@ const TARGETS: Record<
   }
 > = {
   profile: {
-    pagePath: (project, user) =>
-      `/api/pages/${encodeURIComponent(project)}/${encodeURIComponent(user)}`,
+    pagePath,
     label: "プロフィールページ",
   },
   roster: {
-    pagePath: (project) => `/api/pages/${encodeURIComponent(project)}/${ROSTER_TITLE}`,
+    pagePath: (project) => pagePath(project, ROSTER_TITLE),
     label: "プロジェクト全員のページ",
   },
 };

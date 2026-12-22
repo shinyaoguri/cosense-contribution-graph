@@ -1556,8 +1556,8 @@ UserScript が、導入したプロジェクトのページにそのプロジェ
 
 | | ページ | 位置 | タイトルだけのページ |
 |---|---|---|---|
-| プロフィール | 自分のユーザー名のページ (`/api/pages/:project/:user`) | cosense-grass を読み込むコードブロックの最後の行の直後。無ければ最下部 | 貼らない |
-| プロジェクト全員 | 固定タイトル `cosense-grass` のページ (`/api/pages/:project/cosense-grass`) | 最下部 | **貼る** (図が並ぶためのページなので) |
+| プロフィール | 自分のユーザー名のページ (`/api/pages/v2/:project/:user`) | cosense-grass を読み込むコードブロックの最後の行の直後。無ければ最下部 | 貼らない |
+| プロジェクト全員 | 固定タイトル `cosense-grass` のページ (`/api/pages/v2/:project/cosense-grass`) | 最下部 | **貼る** (図が並ぶためのページなので) |
 
 **どちらも無いページには書き込まない** (ページを作らない)。プロジェクト全員のページは、**そのページがあること自体がプロジェクト側のオプトイン**になる。
 並ぶのは導入してサインインしている人だけで、**各メンバーの UserScript が自分の行を 1 行ずつ足す** (サーバはプロジェクトでメンバーを束ねられない。ADR-0029 の文脈)。
@@ -1853,7 +1853,7 @@ research §6、Issue #141)。削除の 30 日前に Google Cloud の連絡先へ
 **Cosense の仕様の変化は、GitHub Actions が毎日見張る** (ADR-0030、Issue #253)。`.github/workflows/cosense-watch.yml` が
 `scripts/watch-cosense.ts` を走らせ、結果を Issue 1 本 (ラベル `watch: cosense`) に書く。全部 ok に戻れば閉じる。
 
-- **外形** — ログインせずに叩ける仕様 (CSP の `img-src *`、`/api/users/me`・`/api/pages/v2`・`/api/pages`・`/api/projects` の形、
+- **外形** — ログインせずに叩ける仕様 (CSP の `img-src *`、`/api/users/me`・`/api/pages/v2`・`/api/projects` の形、
   WebSocket の open から未ログインの CONNECT_ERROR まで)。**判定は UserScript 本体の読み取り関数をそのまま使う**
 - **受信の途絶** — `/v1/health.json`。数え終わった直近 3 日の送り手が 0 で、その前の 14 日に届いていれば知らせる。
   ログインが要る経路 (`window.scrapbox` のイベント、ビーコンの送信) が壊れたときはここにだけ表れる
