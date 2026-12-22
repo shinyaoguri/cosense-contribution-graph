@@ -279,12 +279,7 @@ export async function runChecks(deps: WatchDependencies): Promise<CheckResult[]>
     checkCsp(deps),
     checkRest(deps, "rest.me", ME_PATH, readMe),
     checkRest(deps, "rest.page-v2", page, (text) => originOf(text, "") !== undefined),
-    checkRest(
-      deps,
-      "rest.page",
-      `/api/pages/${WATCH_PROJECT}/${WATCH_PAGE}`,
-      (text) => parsePage(text) !== undefined,
-    ),
+    checkRest(deps, "rest.page", page, (text) => parsePage(text) !== undefined),
     checkRest(
       deps,
       "rest.project",

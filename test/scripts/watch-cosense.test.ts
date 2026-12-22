@@ -97,7 +97,6 @@ const goodRoutes: Record<string, Route> = {
   "/cosense-grass/": { body: "<html>", headers: { "content-security-policy": GOOD_CSP } },
   "/api/users/me": { body: { isGuest: true } },
   "/api/pages/v2/cosense-grass/v1": { body: PAGE },
-  "/api/pages/cosense-grass/v1": { body: PAGE },
   "/api/projects/cosense-grass": { body: { id: "6aa79d10d6a3baa3ce3d8040" } },
   "/v1/health.json": { body: health([0, 1, 1, 0, 1, 0]) },
 };
@@ -158,7 +157,7 @@ describe("runChecks", () => {
     const { commitId: _, ...noCommit } = PAGE;
     const result = await statusOf(
       "rest.page",
-      deps({ ...goodRoutes, "/api/pages/cosense-grass/v1": { body: noCommit } }),
+      deps({ ...goodRoutes, "/api/pages/v2/cosense-grass/v1": { body: noCommit } }),
     );
 
     expect(result?.status).toBe("ng");

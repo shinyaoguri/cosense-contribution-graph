@@ -32,6 +32,8 @@
 ### 2. ログインせずに叩ける仕様を、UserScript 本体の読み取り関数で判定する
 
 - CSP、`/api/users/me` (未ログインは `{"isGuest":true}`)、`/api/pages/v2`・`/api/pages`・`/api/projects` の形、WebSocket の手順
+  - **2026-12-22 の改訂 (#275)**: 版なしの `/api/pages/:project/:title` は Cosense が止めたので見ない。UserScript も `/api/pages/v2` だけを使う。
+    `rest.page-v2` (作成者) と `rest.page` (commit に要る項目) は、同じ応答を別の読み取り関数で判定する
 - **判定は本番の関数をそのまま import する** (`sensor.ts` の `originOf`・`idOf`、`page-insert.ts` の `parsePage`、`cosense-socket.ts` の `sendCommit`)。
   見張り用に別の読み方を書くと、テストの前提と見張りの前提がずれる。そのため `tsconfig.scripts.json` に DOM の型を足した
 - WebSocket は、**本番の `sendCommit` に未ログインで送らせる**。open の後に CONNECT_ERROR (`44`) が来れば、

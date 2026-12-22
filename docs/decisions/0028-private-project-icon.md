@@ -15,7 +15,7 @@
 
 ### 1. UserScript が Gyazo の画像 ID だけを `?i=` で渡し、Worker はそれで取る
 
-- UserScript が `/api/pages/<project>/<user>` (同一オリジン・認証付き。`connect-src 'self'`) の `image` を読み、`https://gyazo.com/<id>/…` の `<id>` (32 桁の小文字の 16 進数) を図の URL の `i=` に添える
+- UserScript が `/api/pages/v2/<project>/<user>` (同一オリジン・認証付き。`connect-src 'self'`) の `image` を読み、`https://gyazo.com/<id>/…` の `<id>` (32 桁の小文字の 16 進数) を図の URL の `i=` に添える
 - Worker は **ID から `https://gyazo.com/<id>/max_size/64` を自分で組み立てて取る。渡された URL は取りに行かない。** 任意の URL を取らせる口を作らない
   (SSRF の面が増えない)。転送を辿る先の許可リスト・種類 (png / jpeg / gif / webp)・大きさの上限は ADR-0024 決定 5 のまま
 - 取れなければ従来の `/icon` に落ちる。画像が消された公開プロジェクトでは、今の画像が出る
