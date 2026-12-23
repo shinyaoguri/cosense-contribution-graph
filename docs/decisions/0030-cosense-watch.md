@@ -38,6 +38,8 @@
   見張り用に別の読み方を書くと、テストの前提と見張りの前提がずれる。そのため `tsconfig.scripts.json` に DOM の型を足した
 - WebSocket は、**本番の `sendCommit` に未ログインで送らせる**。open の後に CONNECT_ERROR (`44`) が来れば、
   Engine.IO の open の形と CONNECT の auth が今の手順どおりだと分かる。commit そのものは届かない
+  - **2026-12-23 の改訂 (#278)**: 接続は `Origin: https://scrapbox.io` を付けて開く。Cosense が `Origin` の無い接続を断るようになり、
+    Node の `WebSocket` は自分では付けないため。ブラウザの条件に合わせただけで、判定は変えていない
 - 対象は配布プロジェクト `/cosense-grass` のページ `v1` (公開で、消えれば distribution.yml も知らせる)
 
 ### 3. 結果は Issue 1 本で知らせ、判定できないときも知らせる

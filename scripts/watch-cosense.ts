@@ -199,6 +199,24 @@ async function checkSocket(deps: WatchDependencies): Promise<CheckResult> {
   return { name, status: "ng", detail: `未ログインの CONNECT に想定外の応答 (${summary})` };
 }
 
+/** Node の `WebSocket` は第 2 引数でヘッダを渡せる (ブラウザには無いので DOM の型に無い) */
+type WebSocketWithHeaders = new (
+  url: string,
+  init: { readonly headers: Readonly<Record<string, string>> },
+) => SocketLike;
+
+/**
+ * 見張りの WebSocket を開く。**ブラウザと同じく `Origin` を名乗る** (#278)。
+ *
+ * Cosense は 2026-12-13 頃から、`Origin` の無いハンドシェイクを 400 `Forbidden` で断る。
+ * ブラウザは必ず付けるが Node は付けないので、UserScript は動いているのに見張りだけが開けなくなっていた
+ */
+export function openWatchSocket(url: string): SocketLike {
+  return new (WebSocket as unknown as WebSocketWithHeaders)(url, {
+    headers: { origin: COSENSE_ORIGIN },
+  });
+}
+
 type HealthDay = { readonly day: string; readonly senders: number };
 
 /**
@@ -324,7 +342,7 @@ const EXIT: Record<Status, number> = { ok: 0, ng: 1, unknown: 2 };
 async function main(): Promise<number> {
   const deps: WatchDependencies = {
     fetch: (url, init) => fetch(url, init),
-    openSocket: (url) => new WebSocket(url),
+    openSocket: openWatchSocket,
     now: () => Date.now(),
     workerOrigin: process.env.WORKER_ORIGIN ?? DEFAULT_WORKER_ORIGIN,
   };

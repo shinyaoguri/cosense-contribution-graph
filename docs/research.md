@@ -86,7 +86,7 @@ UserScript から scrapbox.io 自身へ WebSocket を開くのは CSP の範囲�
 | 対象 | 結果 |
 |---|---|
 | `https://scrapbox.io/cosense-grass/` の CSP | `img-src * data: blob:`、`connect-src` に `'self'` と `wss://scrapbox.io`。2026-09-11 の記録と同じ |
-| `wss://scrapbox.io/socket.io/?EIO=4&transport=websocket` | 約 0.7 秒で `0{"sid":…,"upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}`。**Origin ヘッダを付けなくても開く** |
+| `wss://scrapbox.io/socket.io/?EIO=4&transport=websocket` | 約 0.7 秒で `0{"sid":…,"upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}`。当時は Origin ヘッダを付けなくても開いた。**2026-12-13 頃から `Origin: https://scrapbox.io` が無いと 400 `Forbidden`** (#278。2026-12-23 の実測で、Cookie は要らず `Origin` だけで開く。ブラウザは必ず付けるので UserScript には影響しない) |
 | 続けて `40{"protocolVersion":2}` を送る | **`44{"message":"You are not logged in yet."}`** (CONNECT_ERROR)。ログイン済みなら `40{"sid":…}` (上の表) |
 | `/api/users/me` | 200 `{"isGuest":true}` |
 | `/api/pages/v2/cosense-grass/v1`・`/api/pages/cosense-grass/v1` (**後者は 2026-12-18 頃から 404**。§4、#275) | どちらも `id`・`user.id`・`created`・`commitId`・`lines` を含む |
