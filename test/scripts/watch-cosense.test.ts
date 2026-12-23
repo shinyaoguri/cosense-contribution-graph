@@ -1,8 +1,11 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import {
   type CheckResult,
   cspDirective,
   judgeHealth,
+  openWatchSocket,
   overall,
   renderTable,
   runChecks,
@@ -227,6 +230,26 @@ describe("runChecks", () => {
     const { "/v1/health.json": _, ...noHealth } = goodRoutes;
 
     expect((await statusOf("health", deps(noHealth)))?.status).toBe("ng");
+  });
+});
+
+describe("openWatchSocket", () => {
+  it("**ブラウザと同じ Origin を名乗って開く** (無いと Cosense は 400 で断る。#278)", async () => {
+    const server = createServer();
+    const origin = new Promise<string | undefined>((resolve) => {
+      server.on("upgrade", (request, socket) => {
+        resolve(request.headers.origin);
+        socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      openWatchSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+
+      expect(await origin).toBe("https://scrapbox.io");
+    } finally {
+      server.close();
+    }
   });
 });
 
